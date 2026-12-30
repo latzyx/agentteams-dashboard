@@ -4,6 +4,7 @@ import { useLoginCountdown } from '@/hooks/use-chat-login-delay';
 import { useEffect, useState } from 'react';
 import { apiUrl } from '@/lib/api-base';
 import { useMatrixStore } from '@/lib/matrix-store';
+import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import { Lock, LogIn, RefreshCw, AlertCircle, ArrowUpRight, ShieldCheck, Settings2 } from 'lucide-react';
 import { CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -33,7 +34,9 @@ export function LoginPage({ onLoginSuccess, defaultUsername = '', dataPlaneRejec
   const [throttle, setThrottle] = useState<{ user: string; until: number }>();
   const seconds = useLoginCountdown(throttle?.user === username ? throttle.until : 0);
   const setMatrixAuth = useMatrixStore((s) => s.setMatrixAuth);
+  const wecom = useAgentTeamsStore((s) => s.wecomEnabled);
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('reason') === 'wecom') setError('企业微信登录已失效，请重新扫码');
     const installedUsername = new URLSearchParams(window.location.search).get('username');
     if (installedUsername && /^[a-zA-Z0-9_.-]+$/.test(installedUsername)) setUsername(installedUsername);
   }, []);
@@ -268,6 +271,10 @@ export function LoginPage({ onLoginSuccess, defaultUsername = '', dataPlaneRejec
               </>
             )}
           </Button>
+          {wecom && <Button variant="outline" className="w-full" type="button"
+            onClick={() => window.location.assign('/api/v1/enterprise/wecom/login')}>
+            <ShieldCheck className="size-4" />企业微信登录
+          </Button>}
           {/* 登录页其余部分保持原样：只加一个「配置后端地址」按钮，
               点击才跳转到 ?setup=1（异地/换机部署需要改地址时用）。
               服务端 setup token 门控不变（ENFORCE=0 时免 token）。 */}

@@ -81,6 +81,11 @@ const McpServersSection = lazy(() => import('./sections/mcps/mcp-servers-section
 
 export const sectionMap: Record<string, React.ComponentType> = {
   settings: SettingsPage,
+  organization: lazy(() => import('./sections/enterprise/organization')),
+  releases: lazy(() => import('./sections/enterprise/releases')),
+  'tool-grants': lazy(() => import('./sections/enterprise/tool-grants')),
+  'user-sessions': lazy(() => import('./sections/enterprise/sessions')),
+  services: lazy(() => import('./sections/enterprise/services')),
   overview: OverviewSection,
   tasks: TasksSection,
   artifacts: ArtifactsSection,
@@ -118,6 +123,11 @@ export const pageDescriptions: Record<string, string> = {
   'team-agents': '查看团队成员、协作关系与配置。',
   workers: '管理 Agent，查看运行状态和配置。',
   humans: '管理工作区用户、权限和协作账号。',
+  organization: '同步企业微信通讯录，按成员的主部门分配团队或 Agent。',
+  releases: '创建候选版本，管理生产 Endpoint、访问部门和调用密钥。',
+  'tool-grants': '选择每个 Agent 可以调用的 MCP 工具。',
+  'user-sessions': '查看和撤销企业微信登录会话及临时 API 令牌。',
+  services: '使用已向你开放的 Agent 服务。',
   teams: '查看团队成员、协作关系与配置。',
   'platform-assistant-settings': '配置平台助手的模型、提示词、技能与运行参数。',
   'plugin-route:monitor-panel/monitor': '查看 Agent 的资源用量、运行指标和日志。',

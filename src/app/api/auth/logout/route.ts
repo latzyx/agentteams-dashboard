@@ -6,14 +6,19 @@
 // the Higress Console cookie (_hi_sess) when present, so a full logout
 // leaves no stale credentials in the browser.
 import { NextResponse } from 'next/server';
+import { endWecomSession } from '@/lib/enterprise-server';
 import { clearSessionCookieHeader, destroySession, getSessionFromRequest, parseCookies } from '@/lib/dashboard-session';
 
 const HIGRESS_SESSION_COOKIE = '_hi_sess';
 
 export async function POST(request: Request) {
   const session = getSessionFromRequest(request);
+  let revoked = true;
   if (session) {
     destroySession(session.sid);
+    if (session.credential?.kind === 'matrix' && session.credential.wecomUserId) {
+      revoked = await endWecomSession(session);
+    }
   }
 
   const headers = new Headers();
@@ -26,5 +31,6 @@ export async function POST(request: Request) {
     headers.append('set-cookie', `${HIGRESS_SESSION_COOKIE}=; Path=/; HttpOnly; Max-Age=0`);
   }
 
+  if (!revoked) return NextResponse.json({ error: '已退出工作区，企业会话撤销失败，请联系管理员' }, {status: 502, headers});
   return new NextResponse(JSON.stringify({ success: true }), { status: 200, headers });
 }

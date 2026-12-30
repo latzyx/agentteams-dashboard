@@ -8,6 +8,7 @@ import { BackendSetupPage } from '@/components/setup/backend-setup-page';
 import { SetupWizard } from '@/components/setup/setup-wizard';
 import { QueryProvider } from '@/lib/query-provider';
 import { useAgentTeamsStore } from '@/lib/agentteams-store';
+import { useMatrixStore } from '@/lib/matrix-store';
 import { SearchProvider } from '@/lib/search-context';
 import { apiUrl } from '@/lib/api-base';
 import { ThemeProvider } from '@/components/theme/theme-provider';
@@ -34,6 +35,15 @@ type SetupState =
 type PreSetupState = { status: 'loading' } | { status: 'required' } | { status: 'complete' };
 
 export default function Home() {
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_BASE_PATH !== '/dashboard') return;
+    const abort = new AbortController();
+    fetch(apiUrl('/api/auth/enterprise'), { signal: abort.signal, cache: 'no-store' })
+      .then(res => res.json())
+      .then(data => useAgentTeamsStore.setState({ enterpriseEnabled: data.enabled === true, wecomEnabled: data.wecom === true }))
+      .catch(() => {});
+    return () => abort.abort();
+  }, []);
   const [auth, setAuth] = useState<AuthState>({ status: 'loading' });
   const [setup, setSetup] = useState<SetupState>({ status: 'loading' });
   const [preSetup, setPreSetup] = useState<PreSetupState>({ status: 'loading' });
@@ -143,6 +153,13 @@ export default function Home() {
               return;
             }
             setAuth({ status: 'authenticated', username: data.username });
+            const matrix = useMatrixStore.getState();
+            if (data.wecomUserId) {
+              if (matrix.accessToken !== 'dashboard-wecom' || matrix.userId !== data.wecomUserId) {
+                matrix.logout();
+                matrix.setMatrixAuth({ accessToken: 'dashboard-wecom', homeserver: 'https://wecom.invalid', userId: data.wecomUserId, deviceId: '' });
+              }
+            } else if (matrix.accessToken === 'dashboard-wecom') matrix.logout();
             // M19: publish the dashboard level for the UI level gate (nav items).
             // Falls back to 3 (full nav) when the session endpoint predates the
             // level field or in AUTH_DISABLED dev setups.

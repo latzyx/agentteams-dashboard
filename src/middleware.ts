@@ -154,6 +154,26 @@ export async function middleware(request: NextRequest) {
       }
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    // Dashboard-local handlers (including audit and settings) must also
+    // lose access when the Controller revokes an enterprise session.
+    if (session.credential?.kind === 'matrix' && session.credential.wecomUserId) {
+      try {
+        const res = await fetch(getDefaultControllerUrl() + '/api/v1/me', {
+          headers: {Authorization: 'Bearer ' + session.credential.token},
+          cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
+        });
+        if (!res.ok) return NextResponse.json({ error: '企业会话验证失败' }, { status: [401,403].includes(res.status) ? 401 : 503 });
+        const human = await res.json();
+        if (human.name !== session.user || ![1,2,3].includes(human.permissionLevel)) {
+          return NextResponse.json({ error: '请重新登录' }, {status: 401});
+        }
+        session.level = human.permissionLevel === 1 ? 3 : human.permissionLevel === 2 ? 2 : 1;
+        session.crLevel = human.permissionLevel;
+        session.teams = human.accessibleTeams ?? [];
+      } catch {
+        return NextResponse.json({ error: '暂时无法验证企业会话' }, { status: 503 });
+      }
+    }
 
     // Forward the resolved identity downstream so route handlers (and the
     // Controller proxy) can apply server-side RBAC + audit attribution.

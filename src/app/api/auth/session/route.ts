@@ -69,7 +69,7 @@ export async function GET(request: NextRequest) {
       session.crLevel = human.permissionLevel;
       session.teams = human.accessibleTeams ?? [];
       session.user = human.name;
-      return NextResponse.json({ authenticated: true, username: session.user, level: session.level, mode: 'matrix', higressSession: false });
+      return NextResponse.json({ authenticated: true, username: session.user, level: session.level, mode: 'matrix', higressSession: false, wecomUserId: session.credential.wecomUserId });
     } catch {
       return NextResponse.json({ error: 'Controller identity lookup failed' }, { status: 503 });
     }

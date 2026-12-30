@@ -34,7 +34,7 @@ const MAX_SESSIONS = 1000;
 export type ControllerCredential =
   | { kind: 'sa' } // Legacy external Console-only deployments
   | { kind: 'controller-token'; token: string } // Explicit operational token login
-  | { kind: 'matrix'; token: string }; // Human L1/L2/L3; Controller authorizes each operation
+  | { kind: 'matrix'; token: string; wecomUserId?: string }; // Scoped Human, including WeCom SSO
 
 export interface DashboardSession {
   sid: string;

@@ -78,7 +78,7 @@ export function getControllerOverride(request: NextRequest): string | null {
   const url = request.nextUrl.searchParams.get('controllerUrl');
   if (!url) return null;
   const session = getSessionFromRequest(request);
-  if (session && session.level < 3) return null;
+  if (session && (session.level < 3 || (session.credential?.kind === 'matrix' && session.credential.wecomUserId))) return null;
   try {
     const parsed = new URL(url);
     if (!['http:', 'https:'].includes(parsed.protocol)) return null;

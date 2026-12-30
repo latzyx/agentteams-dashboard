@@ -14,11 +14,11 @@ export const OBSERVABILITY_PLUGIN_IDS: readonly string[] = ['monitor-panel'];
 export const workspaceMenus = [
   { id: 'overview', label: '首页', icon: Home, sections: ['overview'] },
   { id: 'chat', label: '助手', icon: Bot, sections: ['chat', 'platform-assistant-settings'] },
-  { id: 'workbench', label: '工作台', icon: Hammer, sections: ['tasks', 'artifacts', 'files', 'coding-runs'] },
+  { id: 'workbench', label: '工作台', icon: Hammer, sections: ['tasks', 'artifacts', 'files', 'coding-runs', 'services'] },
   { id: 'my-teams', label: '团队', icon: Users, sections: ['my-teams'] },
-  { id: 'models', label: '资产中心', icon: Library, sections: ['models', 'tools', 'skills', 'knowledge'] },
-  { id: 'resources', label: '成员与团队', icon: Users, sections: ['resources', 'workers', 'humans', 'teams'] },
-  { id: 'tracing', label: '观测与治理', icon: Activity, sections: ['plugin-route:monitor-panel/monitor', 'tracing', 'audit'] },
+  { id: 'models', label: '资产中心', icon: Library, sections: ['models', 'tools', 'tool-grants', 'skills', 'knowledge', 'releases'] },
+  { id: 'resources', label: '成员与团队', icon: Users, sections: ['resources', 'workers', 'humans', 'organization', 'teams'] },
+  { id: 'tracing', label: '观测与治理', icon: Activity, sections: ['plugin-route:monitor-panel/monitor', 'tracing', 'audit', 'user-sessions'] },
 ];
 
 export function workspaceMenuFor(section: string) {
@@ -44,6 +44,7 @@ interface WorkspaceNavigationProps {
 
 export function WorkspaceNavigation({ activeSection, countMap, sectionsWithNotifications, onNavClick, collapsed, mode, onExpandSidebar, conversationListRefs }: WorkspaceNavigationProps) {
   const userLevel = useAgentTeamsStore(state => state.userLevel);
+  useAgentTeamsStore(state => state.enterpriseEnabled);
   const taskBoardVisible = useAgentTeamsStore(state => state.taskBoardVisible);
   const pluginMenus = usePluginMenuItems();
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>({});

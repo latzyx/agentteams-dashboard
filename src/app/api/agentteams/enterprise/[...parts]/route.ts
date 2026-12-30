@@ -1,0 +1,57 @@
+import { NextRequest } from 'next/server';
+import { getSessionFromRequest } from '@/lib/dashboard-session';
+import { enterpriseUrl, sameSite, statefulWorkspace } from '@/lib/enterprise-server';
+import { getAuthToken } from '../../proxy-helper';
+
+// Fixed API surface, no request-supplied backend, token, cookies or redirect.
+// Never replay a write on connection loss. Key creation returns a secret once.
+const operations: Record<string, RegExp> = {
+  GET: /^(me|organization|resources|sessions|endpoints|mcp|mcp\/[a-z0-9-]+\/tools)$/,
+  POST: /^(organization\/(preview|sync)|session\/token|endpoints\/[a-z0-9-]+(\/v1\/chat\/completions)?)$/,
+  DELETE: /^sessions\/[a-f0-9]{32}$/,
+  PUT: /^mcp\/[a-z0-9-]+\/[a-z0-9.-]+$/,
+};
+
+async function handle(request: NextRequest, ctx: { params: Promise<{ parts: string[] }> }) {
+  const session = getSessionFromRequest(request);
+  if (!session || !statefulWorkspace()) return Response.json({ error: '请先登录' }, { status: 401 });
+  if (request.headers.get('x-agentteams-dashboard') !== '1' || !sameSite(request))
+    return Response.json({ error: '需要同源请求' }, { status: 403 });
+  const { parts } = await ctx.params;
+  const path = parts.join('/');
+  const method = request.method;
+  if (parts.some((p) => !p || p === '.' || p === '..' || p.includes('/')) || !operations[method]?.test(path))
+    return new Response(null, { status: 404 });
+  if (
+    session.level < 3 &&
+    !['me', 'session/token', 'endpoints'].includes(path) &&
+    !path.endsWith('/v1/chat/completions')
+  )
+    return Response.json({ error: '需要管理员权限' }, { status: 403 });
+  const token = session.credential.kind === 'sa' ? await getAuthToken() : session.credential.token;
+  if (!token) return Response.json({ error: '当前登录未绑定 Controller 凭据' }, { status: 403 });
+  const limit = path.endsWith('/completions') ? 4 * 1024 * 1024 : 128 * 1024;
+  if (Number(request.headers.get('content-length')) > limit) return new Response(null, { status: 413 });
+  const headers = { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' };
+  try {
+    const body = method === 'POST' || method === 'PUT' ? await request.arrayBuffer() : undefined;
+    if (body && body.byteLength > limit) return new Response(null, { status: 413 });
+    const upstream = await fetch(enterpriseUrl() + '/' + path, {
+      method,
+      body,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.any([
+        request.signal,
+        AbortSignal.timeout(
+          path.startsWith('organization/') || path.endsWith('/completions') ? 310000 : 35000,
+        ),
+      ]),
+    });
+    return new Response(upstream.body, { status: upstream.status, headers });
+  } catch {
+    return Response.json({ error: '连接中断，请刷新并核对操作结果' }, { status: 502, headers });
+  }
+}
+export { handle as GET, handle as POST, handle as PUT, handle as DELETE };

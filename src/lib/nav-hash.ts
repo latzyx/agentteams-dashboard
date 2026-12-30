@@ -30,6 +30,11 @@ export type TeamAgentsTab = (typeof TEAM_AGENTS_TABS)[number];
 
 /** section id -> canonical layered hash path (without the leading '#'). */
 const SECTION_TO_HASH: Record<string, string> = {
+  organization: 'console/resources/organization',
+  releases: 'console/resources/releases',
+  'tool-grants': 'console/resources/tool-grants',
+  'user-sessions': 'console/governance/user-sessions',
+  services: 'workbench/services',
   'my-workbench': 'workbench/me',
   chat: 'workbench/space',
   'my-teams': 'workbench/teams',
@@ -262,6 +267,7 @@ function resolveLayeredHash(hash: string): ResolvedHash | null {
 
   // Workbench: space (chat) / tasks (+ artifacts, coding-runs)
   if (segments[0] === 'workbench') {
+    if (path === 'workbench/services') return { section: 'services', params };
     if (path === 'workbench/assistant/settings') return { section: 'platform-assistant-settings', params };
     if (segments[1] === 'me') return { section: 'my-workbench' };
     if (segments[1] === 'teams') return { section: 'my-teams', roomId, params };
@@ -290,6 +296,10 @@ function resolveLayeredHash(hash: string): ResolvedHash | null {
       return { section, params };
     }
     const consoleMap: Record<string, string> = {
+      'resources/organization': 'organization',
+      'resources/releases': 'releases',
+      'resources/tool-grants': 'tool-grants',
+      'governance/user-sessions': 'user-sessions',
       'resources': 'workers',
       'resources/workers': 'workers',
       'resources/teams': 'teams',

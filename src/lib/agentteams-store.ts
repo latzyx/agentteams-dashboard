@@ -40,6 +40,8 @@ interface AgentTeamsState {
    * navigated to directly.
    */
   taskBoardVisible: boolean;
+  enterpriseEnabled: boolean;
+  wecomEnabled: boolean;
 
   /**
    * 经典导航开关（PRD §5.4）：开启后侧栏回退到 v1.x 的 13 项三组平铺，
@@ -103,6 +105,8 @@ export const useAgentTeamsStore = create<AgentTeamsState>()(
       speechRecognitionLanguage: 'zh',
       setSpeechRecognitionLanguage: (speechRecognitionLanguage) => set({ speechRecognitionLanguage }),
       taskBoardVisible: true,
+      enterpriseEnabled: false,
+      wecomEnabled: false,
       classicNavigation: false,
       userLevel: 3,
       sessionUser: null,

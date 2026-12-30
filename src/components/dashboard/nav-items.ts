@@ -14,6 +14,7 @@ import {
   Hammer,
   Wrench,
   FolderOpen,
+  Network, Rocket, ShieldCheck, KeyRound, Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import { ArtifactsBoxIcon } from '@/components/dashboard/artifacts-box-icon';
@@ -45,6 +46,7 @@ export type NavGroup =
 export type LegacyNavGroup = 'core' | 'runtime' | 'resource';
 
 export interface NavItem {
+  enterprise?: boolean;
   id: string;
   label: string;
   icon: LucideIcon;
@@ -71,6 +73,11 @@ export interface NavItem {
 }
 
 export const navItems: NavItem[] = [
+  { id: 'organization', label: '组织架构', icon: Network, area: 'console', group: 'resources', legacyGroup: 'runtime', minLevel: 3, enterprise: true },
+  { id: 'releases', label: '版本与发布', icon: Rocket, area: 'console', group: 'resources', legacyGroup: 'resource', minLevel: 3, enterprise: true },
+  { id: 'tool-grants', label: 'MCP 工具授权', icon: ShieldCheck, area: 'console', group: 'resources', legacyGroup: 'resource', minLevel: 3, enterprise: true },
+  { id: 'user-sessions', label: '登录会话', icon: KeyRound, area: 'console', group: 'governance', legacyGroup: 'runtime', minLevel: 3, enterprise: true },
+  { id: 'services', label: '我的服务', icon: Workflow, area: 'workbench', group: 'task-center', legacyGroup: 'core', enterprise: true },
   // ── 工作台（一级主线） ──
   // 协作空间：Matrix 房间升级为「工作单元」（F1.1）。id 仍为 chat。
   { id: 'chat', label: '助手', icon: MessageSquare, area: 'workbench', group: 'space', legacyGroup: 'core' },
@@ -142,6 +149,7 @@ export function isNavItemVisible(
   taskBoardVisible?: boolean,
   userLevel?: number
 ): boolean {
+  if (item.enterprise && !useAgentTeamsStore.getState().enterpriseEnabled) return false;
   // UI level gate (M19): admin-only sections for L2 users. Convenience
   // layer only — the Controller (A2) enforces the real boundary.
   if (item.minLevel && (userLevel ?? 3) < item.minLevel) return false;
