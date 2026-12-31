@@ -9,6 +9,7 @@ vi.mock('@/lib/audit-log', () => ({
 
 vi.mock('@/lib/dashboard-session', () => ({
   getSessionFromRequest: async () => null,
+  isWecomCredential: () => false,
 }));
 
 import { POST, auditActionFor } from './handlers';

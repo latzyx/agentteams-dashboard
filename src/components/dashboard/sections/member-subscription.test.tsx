@@ -4,7 +4,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { MemberSubscription } from './member-subscription';
 import type { WorkerResponse } from '@/lib/agentteams-api';
 
-vi.mock('@/lib/matrix-store', () => ({ useMatrixStore: (select: (_s: {userId: string; accessToken: string}) => string) => select({ userId: '@admin:test', accessToken: 'test' }) }));
+vi.mock('@/lib/matrix-store', () => {
+  const state = { userId: '@admin:test', accessToken: 'test', homeserver: 'http://127.0.0.1:6167', isLoggedIn: true, syncGeneration: 0, historySession: '', deviceId: '' };
+  return { useMatrixStore: (select?: (_s: typeof state) => unknown) => (select ? select(state) : state) };
+});
 vi.mock('./chat/secure-input-card', () => ({ SecureInputCard: () => <div>授权卡</div> }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 

@@ -13,8 +13,10 @@ vi.mock('@/hooks/use-agentteams-workers', () => ({ useWorkers: () => ({ data: [
   { name: 'asleep', runtime: 'codex-chatgpt', phase: 'Sleeping' },
   { name: 'gateway', runtime: 'codex' }, { name: 'other', runtime: 'qoder' },
 ] }) }));
-vi.mock('@/lib/matrix-store', () => ({ useMatrixStore: (select: (_s: object) => string) =>
-  select({ userId: '@test:localhost', accessToken: 'test' }) }));
+vi.mock('@/lib/matrix-store', () => {
+  const state = { userId: '@test:localhost', accessToken: 'test', homeserver: 'http://127.0.0.1:6167', isLoggedIn: true, syncGeneration: 0, historySession: '', deviceId: '' };
+  return { useMatrixStore: (select?: (_s: typeof state) => unknown) => (select ? select(state) : state) };
+});
 vi.mock('./subscription-editor', () => ({ SubscriptionEditor: ({ kind }: { kind: string }) => <div>选项 {kind}</div> }));
 vi.mock('./chat/secure-input-card', () => ({ SecureInputCard: () => <div>Active ticket</div> }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
