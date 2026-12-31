@@ -24,6 +24,9 @@ import { TaskExecutionRetry } from './task-execution-retry';
 import { TaskWorkerDiagnostics } from './task-worker-diagnostics';
 import { pauseReason, TaskPersist } from './task-persist';
 import { TaskHandoffRetry } from './task-handoff-retry';
+import { TaskUsageSummary } from './task-usage';
+import { lazy } from 'react';
+const GitPanel = lazy(() => import('./workbench/development/git-panel').then(m => ({ default: m.GitPanel })));
 import { workbenchView } from './workbench/discovery';
 import { useTaskWorkbenches } from './workbench/use-task-workbenches';
 
@@ -270,7 +273,7 @@ export function TaskDetailPage({ task, tasks, teamId, teamName, collaborationHre
   }, [detail.isPending, detail.isSuccess, workbenches, otherViews]);
   const meta = detail.data;
   const paused = task.kind === 'main' && !['cancelled', 'completed', 'blocked', 'revision'].includes(meta?.status ?? task.status)
-    ? pauseReason(meta?.persist) ?? task.pauseReason : undefined;
+    ? pauseReason(meta?.persist, meta) ?? task.pauseReason : task.pauseReason;
   const children = graphNodes.filter(node => node.runId !== task.runId);
   const linkable = new Set(subtasksOf(task, tasks).map(node => node.runId));
   const parent = tasks.find(node => node.runId === task.parentTaskId && node.teamId === task.teamId && node.projectId === task.projectId);
@@ -304,6 +307,7 @@ export function TaskDetailPage({ task, tasks, teamId, teamName, collaborationHre
             {item.label}
           </Tabs.Trigger>)}
           <Tabs.Trigger value="topology" className={tabClass}>拓扑图</Tabs.Trigger>
+          <Tabs.Trigger value="git" className={tabClass}>Git</Tabs.Trigger>
           <Tabs.Trigger value="events" className={tabClass}>任务事件</Tabs.Trigger>
         </Tabs.List>
         <div className="flex min-w-0 flex-wrap items-center gap-1 pb-2">
@@ -330,6 +334,7 @@ export function TaskDetailPage({ task, tasks, teamId, teamName, collaborationHre
         </div>}
         {task.kind === 'main' && meta && !['completed', 'cancelled', 'revision'].includes(meta.status ?? task.status) &&
           <TaskPersist key={task.runId + task.teamId} id={task.runId} team={task.teamId ?? teamId} meta={meta} />}
+        <TaskUsageSummary task={task} meta={meta} />
         <TaskSummary task={task} tasks={detailsTasks} meta={meta} />
         {detail.isLoading && <p role="status" className="text-sm text-muted-foreground">正在加载任务概要…</p>}
         {detail.isError && <p role="alert" className="text-sm text-muted-foreground">任务概要暂时无法加载。<Button variant="ghost" size="sm" onClick={() => void detail.refetch()}>重试</Button></p>}
@@ -349,6 +354,12 @@ export function TaskDetailPage({ task, tasks, teamId, teamName, collaborationHre
       </Tabs.Content>)}
       <Tabs.Content value="topology" forceMount={keepTopology ? true : undefined} className="space-y-3 data-[state=inactive]:hidden">
         {topology}
+      </Tabs.Content>
+      <Tabs.Content value="git" className="py-3">
+        <Suspense fallback={<p role="status">正在打开 Git 面板…</p>}>
+          <GitPanel taskId={task.runId} teamId={task.teamId ?? teamId} assignedTo={task.assignedTo}
+            requester={meta?.requester ?? meta?.task_origin?.requester} />
+        </Suspense>
       </Tabs.Content>
       <Tabs.Content value="events" className="py-3">
         <TaskEventTimeline task={task} meta={meta} nodeTasks={children.map(node => node.teamId || !teamId ? node : { ...node, teamId })}

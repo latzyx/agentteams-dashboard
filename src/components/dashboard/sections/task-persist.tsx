@@ -15,10 +15,15 @@ import type { TaskMetaDetail } from './task-detail-sheet';
 const states: Record<string, string> = {
   pending: '等待巡检', tracking: '跟进中', checking: '核对目标', unavailable: '读取失败',
   expired: '已暂停 · 已到截止时间', budget_reached: '已暂停 · Token 预算已用完',
+  quota_paused: '已暂停 · 额度策略已用尽',
   usage_unavailable: '等待用量上报，暂缓巡检',
 };
 
-export function pauseReason(watch: TaskMetaDetail['persist']) {
+export function pauseReason(watch: TaskMetaDetail['persist'], meta?: TaskMetaDetail) {
+  if (watch?.state === 'quota_paused' || meta?.persist?.state === 'quota_paused') return 'quota_paused';
+  if (meta?.quotaPaused || meta?.quota_paused) return 'quota_paused';
+  if (meta?.pause_reason === 'quota_paused' || meta?.pauseReason === 'quota_paused') return 'quota_paused';
+  if (meta?.pause_reason === 'budget_reached' || meta?.pauseReason === 'budget_reached') return 'budget_reached';
   if (watch?.state === 'budget_reached') return watch.state;
   if (watch?.state === 'expired' || (watch?.deadline && Date.parse(watch.deadline) <= Date.now())) return 'expired';
 }
@@ -36,9 +41,10 @@ export function TaskPersist({ id, team, meta }: { id: string; team?: string; met
   const matches = data?.filter(t => t.name === team || t.teamName === team);
   const editable = level === 3 || (level === 2 && matches?.length === 1 && isTeamAdmin(matches[0], user, mxid));
   const watch = meta.persist;
-  const reason = pauseReason(watch);
-  const needsTime = reason === 'expired' || !!(watch?.deadline && Date.parse(watch.deadline) <= Date.now());
+  const reason = pauseReason(watch, meta);
   const needsTokens = reason === 'budget_reached';
+  const quotaPaused = reason === 'quota_paused';
+  const needsTime = reason === 'expired' || !!(watch?.deadline && Date.parse(watch.deadline) <= Date.now());
   const change = useMutation({
     mutationFn: async (mode: 'off' | 'follow_up') => {
       const query = team ? `?team=${encodeURIComponent(team)}` : '';
@@ -81,6 +87,7 @@ export function TaskPersist({ id, team, meta }: { id: string; team?: string; met
     {reason && watch && <div className="space-y-2 rounded-lg border border-status-waiting/30 bg-status-waiting/5 p-3">
       {needsTime && watch.deadline && <p>截止时间为 {new Date(watch.deadline).toLocaleString()}（本地时间），请延长截止时间。</p>}
       {needsTokens && <p>已上报 {watch.tokensUsed} Token，总预算为 {watch.maxTokens} Token。请提高总预算。</p>}
+      {quotaPaused && <p>任务因额度策略已暂停。请管理员在「额度与用量」中提升额度或调整策略；已完成与已验收的结果会保留。</p>}
       <p>已完成的工作会保留。进行中的步骤仍可提交结果，恢复后再派发新步骤。</p>
       {editable && <form className="flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); change.mutate('follow_up'); }}>
         {needsTime && <label className="grid gap-1">新的截止时间（本地时间）

@@ -60,6 +60,12 @@ export interface IndexedTask {
   legacy_status?: string;
   execution_issue?: BoardTask['executionIssue'];
   persist?: { state?: string };
+  pause_reason?: string;
+  pauseReason?: string;
+  usage?: unknown;
+  quota?: unknown;
+  quota_paused?: unknown;
+  quotaPaused?: unknown;
   task_id: string;
   main_task_id?: string;
   parent_task_id?: string;
@@ -89,7 +95,13 @@ export function mergeMainTaskIndex(tasks: BoardTask[], index: IndexedTask[]): Bo
       title: task.title || task.task_id,
       assignedTo: task.assigned_to ?? '',
       status: workflowStatusToTaskStatus(task.status),
-      pauseReason: task.status === 'paused' ? task.persist?.state : undefined,
+      pauseReason:
+        task.status === 'paused'
+          ? (task.pause_reason ?? task.pauseReason ?? task.persist?.state)
+          : task.pauseReason,
+      usage: task.usage,
+      quota: task.quota,
+      quotaPaused: task.quota_paused ?? task.quotaPaused,
       dependsOn: task.depends_on ?? [],
       roomId: (task.source_room_id ?? '').replace(/^room:/, ''),
       executionRoomId: task.room_id?.replace(/^room:/, ''),

@@ -40,6 +40,11 @@ export type TaskOutcome = 'SUCCESS' | 'SUCCESS_WITH_NOTES' | 'REVISION_NEEDED' |
 
 export interface BoardTask {
   pauseReason?: string;
+  /** Optional usage/quota fields from GET /api/v1/tasks (newer controllers). */
+  usage?: unknown;
+  quota?: unknown;
+  quotaPaused?: unknown;
+  quota_paused?: unknown;
   executionIssue?: { kind: string; attempts?: number };
   runId: string;
   parentTaskId?: string;

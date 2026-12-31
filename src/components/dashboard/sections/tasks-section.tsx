@@ -51,6 +51,8 @@ import {
 } from './task-detail-sheet';
 import { TaskHistoryPage } from './task-history-page';
 import { TaskDetailPage } from './task-detail-page';
+import { TaskUsageIndicator } from './task-usage';
+import { taskUsageInfo } from '@/lib/quota-api';
 
 // ----- Status config -----
 
@@ -98,11 +100,13 @@ function TaskPreview({ task, tasks, team, onOpenDetails }: { task: BoardTask; ta
   const needsReview = useTaskReviews(task).length > 0;
   const progress = subtaskProgress(task, tasks);
   const summary = taskSummaryText(task.spec);
+  const usage = taskUsageInfo(task, { source: 'index', status: task.status, pauseReason: task.pauseReason });
   return <div className="space-y-2">
     <div className="flex items-start justify-between gap-2"><h3 className="line-clamp-2 text-sm font-semibold">{task.title}</h3><StatusBadge needsReview={needsReview} status={task.status} reason={task.pauseReason} progress={progress} /></div>
     {(team || task.assignedTo) && <p className="truncate text-xs text-muted-foreground">{team || task.assignedTo.replace(/^@([^:]+):.+$/, '$1')}</p>}
     {summary && <p className="line-clamp-2 break-words text-xs leading-5 text-muted-foreground">{summary}</p>}
     <SubtaskProgress task={task} tasks={tasks} />
+    {usage && <TaskUsageIndicator info={usage} />}
     <Button variant="ghost" size="sm" className="h-7 px-1 text-xs" onClick={onOpenDetails}>查看完整详情</Button>
   </div>;
 }
@@ -128,6 +132,7 @@ function TaskCard({
   const needsReview = useTaskReviews(task).length > 0;
   const progress = subtaskProgress(task, tasks);
   const reviewing = awaitsLeaderReview(task.status, progress);
+  const usage = taskUsageInfo(task, { source: 'index', status: task.status, pauseReason: task.pauseReason });
   const [previewOpen, setPreviewOpen] = useState(false);
   const previewTitle = useId();
   const openDetails = () => { setPreviewOpen(false); onClick?.(); };
@@ -186,6 +191,7 @@ function TaskCard({
             <Clock className="h-3 w-3" />
             {displayTime(task.createdAt)}
           </span>}
+          {usage && <TaskUsageIndicator info={usage} />}
         </div>
         <TaskRoomActions task={task} tasks={tasks} compact />
       </CardContent>

@@ -12,8 +12,8 @@ describe('Navigation with groups (Workbench IA)', () => {
   it('lists the active Workbench sections', () => {
     const ids = navItems.map((item) => item.id);
     expect(ids).toEqual([
-      'organization', 'releases', 'remote-agents', 'image-agents', 'hosting',
-      'tool-grants', 'inbound-auth', 'im', 'user-sessions', 'services',
+      'organization', 'releases', 'remote-agents', 'image-agents', 'repositories', 'hosting',
+      'tool-grants', 'inbound-auth', 'im', 'quotas', 'user-sessions', 'services',
       // 工作台
       'chat',
       'my-teams',

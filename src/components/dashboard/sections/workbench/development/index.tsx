@@ -12,6 +12,7 @@ import { ReviewRoom } from '../shared/review-room';
 import { StatusBadge } from '../../task-detail-sheet';
 import { taskCalls, type WritePreview } from '../shared/task-activity';
 import { DevelopmentFeed } from './development-feed';
+import { GitPanel } from './git-panel';
 import { PublicationView } from './publication-view';
 import styles from '../shared/studio.module.css';
 import css from './index.module.css';
@@ -49,6 +50,7 @@ export default function Development(props: DevelopmentProps) {
 
 function DevelopmentSession({ topology, task, description, plan, reviewers, roomId, onClose }: DevelopmentProps) {
   const [showPlan, setShowPlan] = useState(true);
+  const [showGit, setShowGit] = useState(false);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [branchHost, setBranchHost] = useState<HTMLDivElement | null>(null);
   const activity = useMemo(() => ({
@@ -69,6 +71,11 @@ function DevelopmentSession({ topology, task, description, plan, reviewers, room
           <span className={styles.logo} style={{ backgroundImage: 'url(' + (process.env.NEXT_PUBLIC_BASE_PATH || '') + '/agentteams-logo.svg)' }} />
           <button type="button" onClick={onClose}>任务详情</button> / <strong className="text-foreground">研发工作台</strong> /
           <Dialog.Title className="min-w-0 flex-1">{task.title}</Dialog.Title>
+          <button type="button" className={css.toggle} aria-pressed={showGit}
+            aria-label={showGit ? '返回文件变更' : '打开 Git 面板'} onClick={() => setShowGit(value => !value)}>
+            <GitBranch size={16} />
+            <span>Git 面板</span>
+          </button>
           <button type="button" className={css.toggle} aria-expanded={showPlan}
             aria-label={showPlan ? '收起开发计划' : '展开开发计划'} onClick={() => setShowPlan(value => !value)}>
             {showPlan ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
@@ -114,7 +121,7 @@ function DevelopmentSession({ topology, task, description, plan, reviewers, room
             </details>)}
           </aside>
           <div className={css.host}>
-            {task.teamId ? <PublicationView key={task.status} branchHost={branchHost}
+            {showGit ? <GitPanel taskId={task.runId} teamId={task.teamId} assignedTo={task.assignedTo} onClose={() => setShowGit(false)} /> : task.teamId ? <PublicationView key={task.status} branchHost={branchHost}
               plan={plan} team={task.teamId} taskId={task.runId}>{feed}</PublicationView> : feed}
           </div>
           <ReviewRoom task={task} roomId={roomId} review={null} activity={activity} focus="研发工作台" />

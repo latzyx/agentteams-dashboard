@@ -149,7 +149,7 @@ export function StatusBadge({ status, progress, reason, needsReview }: { needsRe
     <Badge variant="outline" className="text-xs gap-1.5" style={{ color, borderColor: `color-mix(in srgb, ${color} 25%, transparent)`, backgroundColor: `color-mix(in srgb, ${color} 9%, transparent)` }}>
       <Icon className={`h-3 w-3 ${status === 'in_progress' && !reviewing ? 'motion-safe:animate-spin' : ''}`} />
       {presentation.label}
-      {status === 'paused' && (reason === 'expired' ? ' · 已到截止时间' : reason === 'budget_reached' ? ' · Token 预算已用完' : '')}
+      {status === 'paused' && (reason === 'expired' ? ' · 已到截止时间' : reason === 'budget_reached' ? ' · Token 预算已用完' : reason === 'quota_paused' ? ' · 额度已用尽' : '')}
     </Badge>
   );
 }
@@ -207,6 +207,12 @@ export function TaskRoomActions({ task, tasks = [], compact = false, onArchived 
 }
 
 export interface TaskMetaDetail {
+  usage?: unknown;
+  quota?: unknown;
+  quotaPaused?: unknown;
+  quota_paused?: unknown;
+  pause_reason?: string;
+  pauseReason?: string;
   legacy_status?: string;
   legacy_project_id?: string;
   /** Leader's selection on the main task. Absence keeps legacy discovery. */

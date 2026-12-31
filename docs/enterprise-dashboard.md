@@ -31,7 +31,7 @@ Dashboard 通过同源 Next.js 路由代理企业版能力，浏览器只需访�
 - 安全边界：
   - 固定 method + path 白名单（见 `src/app/api/agentteams/enterprise/[...parts]/route.ts`），未知路径/方法直接 404；
   - 必须携带 Dashboard 会话 Cookie；写请求要求 `X-AgentTeams-Dashboard: 1` 且通过同源校验（Origin / `Sec-Fetch-Site`）；
-  - 非管理员会话仅允许 `me`、`session/token`、`endpoints`、`endpoints/*/v1/chat/completions`，其余管理接口要求 dashboard level 3；
+  - 非管理员会话仅允许 `me`、`session/token`、`endpoints`、`endpoints/*/v1/chat/completions`，level 2 可只读 `quotas*`/`usage`（Controller 继续按主体 scope 收敛），任务 Git 路由（`tasks/{id}/git/{status,diff,prepare,commit}`）由 Controller 按任务归属/团队校验；其余管理接口（含 `repositories` 与 `PUT quotas/{kind}/{name}`）要求 dashboard level 3；
   - 请求体上限 128 KiB（chat completions 为 4 MiB），超限返回 413；
   - 上游不可达/连接中断返回 502，不自动重放写请求；
   - 响应统一 `Cache-Control: no-store`。
@@ -94,6 +94,7 @@ Content-Type: application/json
 
 - `/api/v1/enterprise/*` → Controller `/api/v1/enterprise/*`
 - `/api/v1/im/*` → Controller `/api/v1/im/*`（IM 页面同源代理走 `/api/agentteams/enterprise/im/*`，平台回调 `/api/v1/im/webhook/<id>` 仍需要网关可达 Controller）
+- `/api/v1/quotas/*`、`/api/v1/usage`、`/api/v1/repositories*`、`/api/v1/tasks/{id}/git/*` → Controller 同路径（额度与 Git 页面同源代理同样走 `/api/agentteams/enterprise/*`，转发到 Controller API 根而不是 `/enterprise` 前缀）；
 - 若沿用默认 WeCom 回调：`/api/v1/enterprise/wecom/callback` 必须与 Dashboard 同源，否则 `__Host-at-wecom-ticket` Cookie 无法被 `/api/auth/wecom` 读取；
 - 同时保持 `AGENTTEAMS_WECOM_REDIRECT_URL` 或默认推导回调地址与实际 gateway host 一致。
 
@@ -111,6 +112,31 @@ Content-Type: application/json
   - 健康检查仅校验本地配置，不会调用厂商 API 探测连通性；测试发送要求通道已启用。
   - 回调地址优先使用 `callbackBase`（Controller `AGENTTEAMS_IM_CALLBACK_BASE`），未配置时使用当前 Dashboard 源；实际部署需保证该地址能到达 Controller 的 `/api/v1/im/webhook/<id>`（或在网关把 `/api/v1/im/webhook/*` 转发到 Controller）。
 
+## 5.2 额度与用量中心
+
+- 页面入口：企业版管理员（Dashboard level 3）在「观测与治理 → 额度与用量」进入，hash 路由为 `#console/governance/quotas`，section id 为 `quotas`（`src/components/dashboard/sections/enterprise/quotas.tsx`）。
+- API 客户端集中封装在 `src/lib/quota-api.ts`：`GET /api/v1/quotas/{subjectKind}/{name}`、`PUT /api/v1/quotas/{subjectKind}/{name}`（请求体 `{revision, limits}`，`revision` 为整数，新建为 0）、`GET /api/v1/quotas/status?subject=Kind/name`、`GET /api/v1/usage?subject=&dimension=&window=&from=&to=&groupBy=`；每项查询参数与错误体对齐 `AgentTeams/docs/design/quota.md`（`quota_exceeded` 的 `dimension/limit/used/window/resetAt/action`）。
+- 页面按「组织 / 团队 / 用户 / Agent / Endpoint」标签页展示主体；主体列表来自现有企业版 `resources`、`endpoints` 与 Dashboard `humans` 接口，逐个调用 `quotas/status?subject=Kind/name`（Controller 未提供“列出全部策略”接口）。组织主体默认名 `default`。
+- 每个维度显示已用/上限进度条、百分比、剩余额度、窗口与重置时间（含倒计时）、软限预警色（绿 < 软限 85% · 黄 ≥ 软限 85% · 橙 ≥ 软限 · 红 ≥ 100%）、当前降级状态（`degraded` 列表）与超限动作（`overage`）；`state=exceeded` 或 ≥100% 时给出结构化拒绝原因（维度、上限、已用、重置时间、动作）与恢复提示。
+- 策略编辑：点击「编辑策略/配置额度」先读取策略（含 `revision`），保存时携带当前 `revision` 做乐观锁校验（409 `revision_conflict` 时提示刷新重试）；修订内容与审计提示明确“保存写入 `GET /api/v1/audit` 操作审计”。维度集合与后端封闭集合一致；`limit` 必须为正整数。
+- 用量明细支持主体、维度、窗口（逐条/小时/天/月聚合）与时间范围筛选，并导出 CSV。非管理员（level 2）只读且必须填写有权限的主体；`AGENTTEAMS_QUOTA_ENABLED` 未开启导致 `/quotas*` 路由 404 时，页面明确提示需要设置 `AGENTTEAMS_QUOTA_ENABLED=1`，不伪装为空数据。
+- 同源代理：`/api/agentteams/enterprise/quotas*`、`/api/agentteams/enterprise/usage` 转发到 Controller `/api/v1/*`；写请求要求 `X-AgentTeams-Dashboard: 1` 与同源校验，策略修改仅 level 3。
+
+## 5.3 仓库与 Git 面板
+
+- 仓库页入口：控制台 → 资源 → 仓库（`#console/resources/repositories`，section id `repositories`，`src/components/dashboard/sections/enterprise/repositories.tsx`），仅管理员可见/可写；列表展示仓库名称、来源类型（`remote` / `local-path` / `local-import`）与地址、默认分支、保护分支、可达性与默认分支 HEAD、允许团队、凭据引用名（只显示引用名，不输入/不回显密钥）、镜像开关/大小上限/已用与最后同步时间。
+- 仓库 CRUD 与 `AgentTeams/docs/design/local-git-development.md` 对齐：`POST /api/v1/repositories` 发送 `{name, spec}`，`PUT /api/v1/repositories/{name}` 发送 `{spec}`（名称不可变），`DELETE /api/v1/repositories/{name}`；来源校验（remote 地址禁止内联 userinfo、local-path/local-import 必须绝对路径、P0 固定 `worktreeMode=true` 且不支持 LFS），删除二次确认，注册/编辑/删除均提示写入操作审计。
+- Git 面板入口：任务详情「Git」标签页，以及研发工作台的「Git 面板」按钮（按需加载，不增加首屏请求）。API 客户端集中封装在 `src/lib/git-api.ts`：`GET /api/v1/tasks/{id}/git/status`、`GET .../git/diff?repo=&executionId=`、`POST .../git/prepare {repo, executionId, baseRef?}`、`POST .../git/commit {repo, executionId, message, paths?}`。
+- 面板把 v2 权威 development 记录与 `live` 观测合并展示：每个 repository / execution 的分支（base→head）、状态（prepared/committed/conflict 等）、dirty 标记、提交列表、worktree 路径、PR/发布记录（P0 通常为空）与 `live` 观测错误；支持查看 unified diff（截断提示）、prepare 与 commit。commit/prepare 走确认卡片，展示仓库、分支、execution、路径限制（禁止 `.git/**`、符号链接逃逸、子模块）与审计提示；`executionId` 固定为当前任务 id（与后端 `executionId 必须等于任务 id` 契约一致）。
+- 权限门控：前端以管理员或任务归属人（`assignedTo` / requester 命中）显示 prepare/commit 操作，其余为只读；代理与 Controller 仍执行最终鉴权（任务归属、团队白名单、保护分支、路径校验与审计 `git_prepare` / `git_commit` / `git_path_denied`）。
+- 限制（P0）：merge / rollback / publish(PR) / 冲突解决 / internal-bare / 完整 import-export 尚未实现；P0 Git 面板只读 + prepare/commit；worktree 位于 Controller 可见的 `AGENTTEAMS_GIT_ROOT`，单机/嵌入式部署需与 Worker 共享该目录。
+
+## 5.4 任务用量与额度暂停提示
+
+- 任务详情通过同源路由 `GET /api/agentteams/tasks/{id}?team=` 读取 Controller 任务资源视图（`GET /api/v1/tasks/{id}`），解析 `quota` 块（`{team, tokens: {used, limit, remaining, window, resetAt, softPct, overage, state, level}, degraded, paused}`）以及兼容的 `usage`/`quotaPaused` 字段（`src/lib/quota-api.ts` 的 `taskUsageInfo`）。
+- 任务详情「任务概要」展示「额度与用量」卡片：Token 用量（含输入/输出/缓存）、调用量、工具调用、估算成本（后端提供时）、额度进度条与重置时间；接近软限显示橙色预警，已用尽/暂停显示结构化原因、恢复提示与「前往额度与用量调整策略」入口（管理员可点击，非管理员提示联系管理员；`budget_reached` 同时提示可在持续模式提高 Token 总预算）。任务列表卡片在任务数据带 `usage`/`quotaPaused` 字段时显示同款用量环与预警徽章；暂停状态（`quota_paused` / `budget_reached`）在状态徽章与持续模式卡片中给出原因和恢复提示。
+- 旧控制器没有 `quota`/`usage` 字段时卡片不显示，不伪造 0 用量；`/tasks/{id}` 404/405 时静默隐藏。
+
 ## 6. 已知限制（与 `docs/design/enterprise.md` 呼应）
 
 - 后端设计文档已说明：MCP 工具授权目前仅存储策略、未接入实际调用执行链；弹性伸缩仅保存策略、无扩缩容执行器（`EvaluateAutoscale` 无副作用）；云 VPC / 远程 Agent / 自定义镜像为本地元数据/Mock；无 URL 目标的 Endpoint 仅在显式 mock 模式（`AGENTTEAMS_ENTERPRISE_MOCK=1`）返回本地 mock 响应，否则返回 502。相关页面在接入真实执行器前应按「仅登记 / 本地 Mock」理解，不作为生产可用的完整能力宣传。
@@ -119,6 +145,9 @@ Content-Type: application/json
 - 旧的 `matrix + wecomUserId` 会话形状只用于兼容，新登录统一写入 `wecom` 类型；其实际有效期仍受 Controller 内存会话生命周期约束。
 - WeCom mock 模式需同时设置 `AGENTTEAMS_ENTERPRISE_MOCK=1` 与 `AGENTTEAMS_WECOM_MOCK=1`（与真实凭据互斥）；仅用于本地验证，未指定 `user` 时默认选择已同步的活跃非管理员成员（否则非管理员 mock 用户），不会默认管理员登录，禁止在生产配置中启用。
 - 若网关未转发 `X-Forwarded-Host` / `X-Forwarded-Proto`，WeCom 登录回调默认地址可能与实际外部域名不一致，请显式配置 `AGENTTEAMS_WECOM_REDIRECT_URL`。
+- 额度功能默认关闭（`AGENTTEAMS_QUOTA_ENABLED=0`）：关闭时 Controller 不注册 `/api/v1/quotas*` 与 `/api/v1/usage`，额度页会明确提示未启用；打开后额度策略采用对象存储条件写（`quota/` 前缀）与整数 `revision` 乐观锁，租户/组织层级由 Controller 继承链（最严者生效）计算。前端不提供计费/出账能力。
+- 本地 Git P0 仅覆盖仓库注册与 `prepare/status/diff/commit`；merge、rollback、publish/PR、冲突自动处理与内部 bare 仓库属于后续阶段，仓库页与 Git 面板不展示未实现的发布/合并按钮。删除仓库不会清理已有 mirror/worktree（P1 GC）。
+- 任务列表接口当前不返回逐任务用量，列表用量环仅在任务行携带 `usage`/`quotaPaused` 字段时显示；完整额度用量以任务详情（`GET /api/v1/tasks/{id}`）为准。
 
 ## 7. 验证命令
 
@@ -131,7 +160,15 @@ npx vitest run \
   'src/app/api/matrix/media/[...path]/route.wecom.test.ts' \
   src/app/api/auth/enterprise/route.test.ts \
   src/components/dashboard/sections/enterprise/services.test.tsx \
-  src/components/dashboard/sections/enterprise/im.test.tsx 
+  src/components/dashboard/sections/enterprise/im.test.tsx \
+  src/components/dashboard/sections/enterprise/quotas.test.tsx \
+  src/components/dashboard/sections/enterprise/repositories.test.tsx \
+  src/components/dashboard/sections/workbench/development/git-panel.test.tsx \
+  src/components/dashboard/sections/task-usage.test.tsx \
+  src/lib/quota-api.test.ts \
+  src/lib/git-api.test.ts \
+  'src/app/api/agentteams/enterprise/[...parts]/route.quota-git.test.ts' \
+  'src/app/api/agentteams/tasks/[id]/route.test.ts'
 npm run typecheck
 npx eslint <modified files>
 ```

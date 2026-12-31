@@ -7,23 +7,49 @@ import { getAuthToken } from '../../proxy-helper';
 // Never replay a write on connection loss. Key creation returns a secret once.
 // IM admin routes share the same-origin proxy and forward to /api/v1/im/*.
 const channelID = '[a-z0-9][a-z0-9_-]{0,63}';
+const subjectKind = '(org|Org|team|Team|human|Human|worker|Worker|endpoint|Endpoint|imchannel|IMChannel)';
+const subjectName = '[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}';
+const repoName = '[a-z0-9][a-z0-9._-]{0,62}';
+const taskID = '[A-Za-z0-9][A-Za-z0-9._-]{0,127}';
 const operations: Record<string, RegExp> = {
   GET: new RegExp(
     '^(me|organization|resources|sessions|autoscale|endpoints|cloud|cloud\/vpcs\/[a-zA-Z0-9_-]+\/connectivity|remote-agents|images|mcp|mcp\/[a-z0-9-]+\/tools|im\/options|im\/channels|im\/channels\/' +
       channelID +
       '|im\/channels\/' +
       channelID +
-      '\/health)$',
+      '\/health|quotas|quotas\/status|quotas\/' +
+      subjectKind +
+      '\/' +
+      subjectName +
+      '|usage|repositories|repositories\/' +
+      repoName +
+      '|tasks\/' +
+      taskID +
+      '\/git\/(status|diff))$',
   ),
   POST: new RegExp(
-    '^(organization\/(preview|sync)|session\/token|endpoints\/[a-z0-9-]+(\/v1\/chat\/completions)?|cloud\/vpcs|remote-agents|images|autoscale\/evaluate|im\/messages)$',
+    '^(organization\/(preview|sync)|session\/token|endpoints\/[a-z0-9-]+(\/v1\/chat\/completions)?|cloud\/vpcs|remote-agents|images|autoscale\/evaluate|im\/messages|quotas\/reconcile|repositories|tasks\/' +
+      taskID +
+      '\/git\/(prepare|commit))$',
   ),
   DELETE: new RegExp(
     '^(sessions\/[a-f0-9]{32}|cloud\/vpcs\/[a-zA-Z0-9_-]+|remote-agents\/[a-z0-9-]+|images\/[a-z0-9-]+|im\/channels\/' +
       channelID +
+      '|repositories\/' +
+      repoName +
       ')$',
   ),
-  PUT: new RegExp('^(mcp\/[a-z0-9-]+\/[a-z0-9.-]+|autoscale|im\/channels\/' + channelID + ')$'),
+  PUT: new RegExp(
+    '^(mcp\/[a-z0-9-]+\/[a-z0-9.-]+|autoscale|im\/channels\/' +
+      channelID +
+      '|quotas\/' +
+      subjectKind +
+      '\/' +
+      subjectName +
+      '|repositories\/' +
+      repoName +
+      ')$',
+  ),
 };
 
 // OpenAI-compatible invocation with an Endpoint key can be called by external
@@ -37,7 +63,18 @@ function sameOriginWrite(request: NextRequest): boolean {
 }
 
 function upstreamURL(path: string): string {
-  if (path === 'im' || path.startsWith('im/')) return controllerApiUrl() + '/' + path;
+  if (
+    path === 'im' ||
+    path.startsWith('im/') ||
+    path === 'quotas' ||
+    path.startsWith('quotas/') ||
+    path === 'usage' ||
+    path.startsWith('usage/') ||
+    path === 'repositories' ||
+    path.startsWith('repositories/') ||
+    path.startsWith('tasks/')
+  )
+    return controllerApiUrl() + '/' + path;
   return enterpriseUrl() + '/' + path;
 }
 
@@ -96,8 +133,15 @@ async function handle(request: NextRequest, ctx: { params: Promise<{ parts: stri
   }
   if (!statefulWorkspace()) return Response.json({ error: '请先登录' }, { status: 401 });
   if (!sameOriginWrite(request)) return Response.json({ error: '需要同源请求' }, { status: 403 });
+  const memberRead =
+    method === 'GET' &&
+    session.level >= 2 &&
+    (path === 'quotas' || path === 'quotas/status' || path.startsWith('quotas/') || path === 'usage' || path.startsWith('usage/'));
+  const taskGit = /^tasks\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\/git\/(status|diff|prepare|commit)$/.test(path);
   if (
     session.level < 3 &&
+    !memberRead &&
+    !taskGit &&
     !['me', 'session/token', 'endpoints', 'im/options'].includes(path) &&
     !path.endsWith('/v1/chat/completions')
   )

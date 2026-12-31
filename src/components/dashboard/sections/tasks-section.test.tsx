@@ -701,7 +701,7 @@ describe('task collaboration room entry', () => {
     renderSection();
     fireEvent.click(taskCard(/执行分析/));
     const detail = await screen.findByRole('region', { name: '执行分析' });
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetch.mock.calls.filter(([url]) => String(url).includes('/meta')).length).toBe(1));
     expect(within(detail).queryByRole('tab', { name: '视频审片' })).toBeNull();
     fireEvent.mouseDown(within(detail).getByRole('tab', { name: '任务事件' }), { button: 0 });
     const timeline = await within(detail).findByRole('list', { name: '任务事件时间线' });
