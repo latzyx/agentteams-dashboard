@@ -175,7 +175,8 @@ export default function Hosting() {
             <Input name="cidr" maxLength={32} defaultValue="10.0.0.0/8" placeholder="例如 10.0.0.0/16" />
           </label>
           <p className={muted}>
-            仅登记网络接入信息，不会修改云账号内的路由和安全组。当前适配器为 {data?.provider ?? 'mock'}。
+            通过当前云适配器接入 VPC 并检测连通性，可在部署配置中切换云厂商适配器。当前适配器为{' '}
+            {data?.provider ?? 'mock'}。
           </p>
         </Form>
       )}

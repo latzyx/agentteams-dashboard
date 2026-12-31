@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pageDescriptions, sectionMap } from './agent-teams-dashboard';
+import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import {
   isNavItemVisible,
   navItems,
@@ -13,7 +14,7 @@ describe('Navigation with groups (Workbench IA)', () => {
     const ids = navItems.map((item) => item.id);
     expect(ids).toEqual([
       'organization', 'releases', 'remote-agents', 'image-agents', 'repositories', 'hosting',
-      'tool-grants', 'inbound-auth', 'im', 'quotas', 'user-sessions', 'services',
+      'tool-grants', 'inbound-auth', 'im', 'quotas', 'permissions', 'user-sessions', 'services',
       // 工作台
       'chat',
       'my-teams',
@@ -102,6 +103,7 @@ describe('Navigation with groups (Workbench IA)', () => {
 
 describe('UI level gate (M19 dual track)', () => {
   it('hides admin-only nav items for L2 (level 2) users', () => {
+    useAgentTeamsStore.setState({ enterpriseEnabled: true });
     const ids = navItems
       .filter((item) => isNavItemVisible(item, undefined, true, 2))
       .map((item) => item.id);
@@ -112,6 +114,23 @@ describe('UI level gate (M19 dual track)', () => {
     expect(ids).toContain('workers');
     expect(ids).toContain('teams');
     expect(ids).toContain('audit');
+    expect(ids).toContain('quotas');
+    expect(ids).toContain('repositories');
+    expect(ids).toContain('services');
+    // Permission configuration and other enterprise admin pages stay hidden.
+    expect(ids).not.toContain('permissions');
+    expect(ids).not.toContain('organization');
+  });
+
+  it('keeps scoped read-only enterprise pages visible for L3 (level 1) users', () => {
+    useAgentTeamsStore.setState({ enterpriseEnabled: true });
+    const ids = navItems
+      .filter((item) => isNavItemVisible(item, undefined, true, 1))
+      .map((item) => item.id);
+    expect(ids).toContain('quotas');
+    expect(ids).toContain('services');
+    expect(ids).not.toContain('repositories');
+    expect(ids).not.toContain('permissions');
   });
 
   it('keeps every nav item for L1 (level 3) users', () => {

@@ -34,6 +34,15 @@ function view() {
 
 const directoryRoutes = (call: Call) => {
   const { url, method } = call;
+  if (method === 'GET' && url.includes('/me/')) {
+    return Response.json({
+      name: 'alice',
+      permissionLevel: 2,
+      accessibleTeams: ['alpha'],
+      accessibleWorkers: [],
+      capabilities: [],
+    });
+  }
   if (method === 'GET' && url.includes('/resources/')) {
     return Response.json({
       teams: ['alpha', 'beta'],
@@ -247,7 +256,9 @@ it('is read-only for non-admin members and explains when quota routes are disabl
   mockFetch((call) => statusRoute(call) ?? directoryRoutes(call));
   view();
   expect(await screen.findByText('alpha')).toBeVisible();
-  expect(screen.getByText('只读视图 · 仅管理员可修改策略')).toBeVisible();
+  expect(screen.queryByText('beta')).toBeNull();
+  expect(screen.getByText('只读视图 · 仅可查看授权范围内主体，策略修改仅管理员可用')).toBeVisible();
+  expect(screen.getByText(/仅展示授权范围内的团队/)).toBeVisible();
   expect(screen.queryByRole('button', { name: '编辑策略' })).toBeNull();
   expect(screen.queryByRole('button', { name: '新建策略' })).toBeNull();
   expect(screen.getByText(/请输入有权限的主体/)).toBeVisible();

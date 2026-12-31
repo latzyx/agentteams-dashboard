@@ -47,7 +47,7 @@ export default function RemoteAgents() {
       }
     >
       <p className={muted}>
-        远程纳管保留 Agent 原有运行环境与部署方式，仅登记端点、运行环境与访问凭据；平台不会迁移或重启上游 Agent。
+        远程纳管保留 Agent 原有运行环境与部署方式，登记端点、运行环境与访问凭据，并将其作为 Endpoint 部署目标供平台调用。
       </p>
       {list.data && (
         <div className={panel}>

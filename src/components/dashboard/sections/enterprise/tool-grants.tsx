@@ -139,7 +139,9 @@ export default function ToolGrants() {
               ) : (
                 <p>正在读取工具…</p>
               )}
-              <p className={muted}>实验能力：当前仅保存工具授权策略，不会拦截或限制 Agent 的工具调用（尚未接入执行链路）。</p>
+              <p className={muted}>
+                保存后该 Agent 仅可调用所选 MCP 工具；未授权的工具调用会在执行链路被拒绝。
+              </p>
             </>
           )}
         </Form>

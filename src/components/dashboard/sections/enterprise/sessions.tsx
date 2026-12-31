@@ -150,7 +150,7 @@ export default function Sessions() {
                   ]}
                 />
                 <p className={muted}>
-                  实验能力：仅根据活跃 Session 与在途请求计算建议副本数，不会实际创建、唤醒或休眠 Worker（当前为观察用途）。
+                  系统按活跃 Session 与在途请求计算目标副本数，并在最小 / 最大 Worker 数范围内自动扩缩 Worker。
                 </p>
               </section>
             </>

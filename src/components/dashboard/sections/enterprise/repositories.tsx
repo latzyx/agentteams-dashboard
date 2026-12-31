@@ -200,6 +200,11 @@ export default function Repositories() {
           凭据只保存引用名（authRef），不在此页面输入密钥；注册、编辑、删除仓库都会写入操作审计。
         </p>
         {!admin && <Badge variant="outline">只读视图 · 仅管理员可注册或修改仓库</Badge>}
+        {!admin && (
+          <p className={muted}>
+            仅显示允许你所在团队访问的仓库（按 Repository allowedTeams 收敛，Controller 过滤越权仓库）。
+          </p>
+        )}
         {list.data?.unsupported && (
           <p role="status" className={muted}>
             Controller 尚未提供仓库注册接口（GET /api/v1/repositories），本页暂不可用。
@@ -210,7 +215,13 @@ export default function Repositories() {
       <div className={panel}>
         <Grid
           headers={['仓库', '来源', '默认分支', '可达性', '使用团队', '镜像 / 同步', '操作']}
-          empty={list.data?.unsupported ? '控制面 Git 服务尚未接入' : '尚未注册仓库'}
+          empty={
+            list.data?.unsupported
+              ? '控制面 Git 服务尚未接入'
+              : admin
+                ? '尚未注册仓库'
+                : '没有你可访问的仓库'
+          }
           rows={repositories.map((repo) => [
             <span key="name">
               <span className="font-medium">{repo.name}</span>

@@ -92,36 +92,40 @@ describe('quota/git enterprise proxy routes', () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
-  it('gates quota reads for level-2 members and admin writes, while task-git relies on controller ownership checks', async () => {
+  it('forwards scoped quota and repository reads for L2/L3 members while keeping writes admin-only', async () => {
+    for (const crLevel of [2, 3]) {
+      const member = cookie(crLevel);
+      for (const parts of [
+        ['quotas'],
+        ['quotas', 'status'],
+        ['quotas', 'team', 'alpha'],
+        ['usage'],
+        ['repositories'],
+        ['repositories', 'acme-web'],
+      ]) {
+        upstream.mockResolvedValueOnce(Response.json({ ok: true }));
+        const res = await GET(req(parts.join('/'), { cookie: member, headers: sameOrigin }), ctx(...parts));
+        expect(res.status).toBe(200);
+      }
+      for (const [method, parts] of [
+        ['PUT', ['quotas', 'team', 'alpha']],
+        ['POST', ['repositories']],
+        ['PUT', ['repositories', 'acme-web']],
+        ['DELETE', ['repositories', 'acme-web']],
+      ] as const) {
+        const res = await handlerFor(method)(
+          req(parts.join('/'), {
+            method,
+            cookie: member,
+            headers: sameOrigin,
+            ...(method !== 'DELETE' ? { body: '{}' } : {}),
+          }),
+          ctx(...parts),
+        );
+        expect(res.status).toBe(403);
+      }
+    }
     const member = cookie(2);
-    for (const parts of [
-      ['quotas'],
-      ['quotas', 'status'],
-      ['quotas', 'team', 'alpha'],
-      ['usage'],
-    ]) {
-      upstream.mockResolvedValueOnce(Response.json({ ok: true }));
-      const res = await GET(req(parts.join('/'), { cookie: member, headers: sameOrigin }), ctx(...parts));
-      expect(res.status).toBe(200);
-    }
-    for (const [method, parts] of [
-      ['PUT', ['quotas', 'team', 'alpha']],
-      ['GET', ['repositories']],
-      ['POST', ['repositories']],
-      ['PUT', ['repositories', 'acme-web']],
-      ['DELETE', ['repositories', 'acme-web']],
-    ] as const) {
-      const res = await handlerFor(method)(
-        req(parts.join('/'), {
-          method,
-          cookie: member,
-          headers: sameOrigin,
-          ...(method !== 'GET' && method !== 'DELETE' ? { body: '{}' } : {}),
-        }),
-        ctx(...parts),
-      );
-      expect(res.status).toBe(403);
-    }
     for (const [method, parts] of [
       ['GET', ['tasks', 'task-1', 'git', 'status']],
       ['GET', ['tasks', 'task-1', 'git', 'diff']],

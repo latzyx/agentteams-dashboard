@@ -239,6 +239,7 @@ export interface HumanResponse {
   permissionLevel?: number;
   accessibleTeams?: string[];
   accessibleWorkers?: string[];
+  capabilities?: string[];
   groupAllowFrom?: string[];
   email?: string;
   note?: string;
@@ -861,6 +862,7 @@ export interface CreateHumanRequest {
   permissionLevel?: 1 | 2 | 3;
   accessibleTeams?: string[];
   accessibleWorkers?: string[];
+  capabilities?: string[];
   note?: string;
 }
 
@@ -870,6 +872,7 @@ export interface UpdateHumanRequest {
   permissionLevel?: 1 | 2 | 3;
   accessibleTeams?: string[];
   accessibleWorkers?: string[];
+  capabilities?: string[];
   note?: string;
 }
 

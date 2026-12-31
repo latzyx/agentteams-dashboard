@@ -133,14 +133,22 @@ async function handle(request: NextRequest, ctx: { params: Promise<{ parts: stri
   }
   if (!statefulWorkspace()) return Response.json({ error: '请先登录' }, { status: 401 });
   if (!sameOriginWrite(request)) return Response.json({ error: '需要同源请求' }, { status: 403 });
-  const memberRead =
+  // Quota/usage and repository reads are scoped by the Controller for
+  // non-admin callers (L2 teams / L3 workers), so the proxy forwards them
+  // for every authenticated session and leaves the boundary to Controller.
+  const scopedRead =
     method === 'GET' &&
-    session.level >= 2 &&
-    (path === 'quotas' || path === 'quotas/status' || path.startsWith('quotas/') || path === 'usage' || path.startsWith('usage/'));
+    (path === 'quotas' ||
+      path === 'quotas/status' ||
+      path.startsWith('quotas/') ||
+      path === 'usage' ||
+      path.startsWith('usage/') ||
+      path === 'repositories' ||
+      path.startsWith('repositories/'));
   const taskGit = /^tasks\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\/git\/(status|diff|prepare|commit)$/.test(path);
   if (
     session.level < 3 &&
-    !memberRead &&
+    !scopedRead &&
     !taskGit &&
     !['me', 'session/token', 'endpoints', 'im/options'].includes(path) &&
     !path.endsWith('/v1/chat/completions')

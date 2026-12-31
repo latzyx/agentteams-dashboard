@@ -371,11 +371,41 @@ export default function Quotas() {
   // The controller exposes per-subject quota status (no list-all endpoint), so
   // subjects are discovered from the existing enterprise/directory surfaces.
   const directoryQuery = useQuery({
-    queryKey: ['agentteams-enterprise', 'quota-subjects'],
+    queryKey: ['agentteams-enterprise', 'quota-subjects', admin ? 'admin' : 'scoped'],
     retry: false,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }): Promise<Record<QuotaSubjectKind, string[]>> => {
+      if (!admin) {
+        // Scoped callers cannot read the admin-only enterprise resources or
+        // humans directory; derive their readable subjects from /me plus the
+        // caller-scoped endpoints list. The Controller enforces the scope.
+        const [me, endpoints] = await Promise.all([
+          api<{ name?: string; accessibleTeams?: string[]; accessibleWorkers?: string[] }>(
+            'me',
+            'GET',
+            undefined,
+            signal,
+          ),
+          api<{ name: string }[]>('endpoints', 'GET', undefined, signal).catch(() => []),
+        ]);
+        return {
+          org: [],
+          team: Array.isArray(me.accessibleTeams)
+            ? me.accessibleTeams.filter((name): name is string => typeof name === 'string')
+            : [],
+          human: typeof me.name === 'string' && me.name ? [me.name] : [],
+          worker: Array.isArray(me.accessibleWorkers)
+            ? me.accessibleWorkers.filter((name): name is string => typeof name === 'string')
+            : [],
+          endpoint: Array.isArray(endpoints)
+            ? endpoints
+                .filter((item) => item && typeof item.name === 'string')
+                .map((item) => item.name)
+                .sort((a, b) => a.localeCompare(b))
+            : [],
+        };
+      }
       const [resources, endpoints, humans] = await Promise.all([
         api<{ teams?: string[]; workers?: { name: string }[] }>('resources', 'GET', undefined, signal).catch(() => undefined),
         api<{ name: string }[]>('endpoints', 'GET', undefined, signal).catch(() => undefined),
@@ -551,7 +581,9 @@ export default function Quotas() {
         )}
         {names.length === 0 ? (
           <div className={panel + ' p-6 text-center text-muted-foreground'}>
-            尚未发现可配置的{subjectLabel(kind)}主体；仍可使用「新建策略」按名称创建。
+            {admin
+              ? `尚未发现可配置的${subjectLabel(kind)}主体；仍可使用「新建策略」按名称创建。`
+              : `你的权限范围内没有可读取的${subjectLabel(kind)}主体。`}
           </div>
         ) : (
           <div className="space-y-4">
@@ -616,7 +648,7 @@ export default function Quotas() {
     <div className="space-y-4 pb-6 text-sm">
       <div className={row + ' justify-end'}>
         {!admin && (
-          <Badge variant="outline">只读视图 · 仅管理员可修改策略</Badge>
+          <Badge variant="outline">只读视图 · 仅可查看授权范围内主体，策略修改仅管理员可用</Badge>
         )}
         <Button size="sm" variant="outline" disabled={loading} onClick={() => void refresh()}>
           <RefreshCw className={loading ? 'animate-spin' : ''} />
@@ -636,6 +668,11 @@ export default function Quotas() {
           管理组织、团队、用户、Agent 与 Endpoint 的额度策略与已用/上限。软限预警色：绿 &lt; 软限 85% · 黄 ≥ 软限
           85% · 橙 ≥ 软限 · 红 ≥ 100%。窗口按 UTC 自然周期重置。
         </p>
+        {!admin && (
+          <p className={muted + ' mt-1'}>
+            当前为非管理员只读视图：仅展示授权范围内的团队 / Agent / 本人主体；用量明细需填写有权限的主体。
+          </p>
+        )}
       </div>
 
       <Tabs value={tab} onValueChange={(value) => setTab(value as QuotaSubjectKind)}>

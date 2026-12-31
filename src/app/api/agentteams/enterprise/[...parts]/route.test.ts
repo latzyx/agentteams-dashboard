@@ -156,14 +156,16 @@ describe('enterprise proxy route authorization', () => {
       ['GET', ['sessions']],
       ['DELETE', ['sessions', 'a'.repeat(32)]],
       ['POST', ['organization', 'sync']],
+      ['PUT', ['quotas', 'team', 'alpha']],
+      ['POST', ['repositories']],
     ] as const) {
-      const handler = method === 'GET' ? GET : method === 'DELETE' ? DELETE : POST;
+      const handler = method === 'GET' ? GET : method === 'DELETE' ? DELETE : method === 'PUT' ? PUT : POST;
       const res = await handler(
         req(parts.join('/'), {
           method,
           cookie,
           headers: sameOrigin,
-          ...(method === 'POST' ? { body: '{}' } : {}),
+          ...(method === 'POST' || method === 'PUT' ? { body: '{}' } : {}),
         }),
         ctx(...parts),
       );
