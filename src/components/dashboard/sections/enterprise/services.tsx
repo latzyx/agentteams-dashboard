@@ -2,13 +2,19 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import { api, date, type Endpoint, endpointURL, Form, Grid, Page, panel, Secret, useData } from './shared';
 
 type Message = { role: 'user' | 'assistant'; content: string };
 export default function Services() {
   const list = useData<Endpoint[]>('endpoints');
-  const wecom = useMatrixStore((s) => s.accessToken === 'dashboard-wecom');
+  const sessionUser = useAgentTeamsStore((s) => s.sessionUser);
+  const sessionMode = useAgentTeamsStore((s) => s.sessionMode);
+  const userLevel = useAgentTeamsStore((s) => s.userLevel);
+  // Backend contract: any authenticated caller can mint a temporary API
+  // token. Show the button for WeCom member sessions and admin-level
+  // sessions (mirrors the enterprise surface's navigation gating).
+  const canIssueToken = Boolean(sessionUser) && (sessionMode === 'wecom' || userLevel >= 3);
   const [service, setService] = useState<Endpoint>();
   const [messages, setMessages] = useState<Message[]>([]);
   const [prompt, setPrompt] = useState('');
@@ -17,7 +23,7 @@ export default function Services() {
   return (
     <Page
       queries={[list]}
-      actions={wecom && <Button onClick={() => setIssue(true)}>获取临时 API 令牌</Button>}
+      actions={canIssueToken && <Button onClick={() => setIssue(true)}>获取临时 API 令牌</Button>}
     >
       {list.data && (
         <div className={panel}>

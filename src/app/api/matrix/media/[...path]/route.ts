@@ -15,6 +15,7 @@ import {
   HomeserverValidationError,
   validateHomeserverUrl,
 } from '@/lib/homeserver-allowlist';
+import { wecomMatrix } from '@/lib/enterprise-server';
 
 const TIMEOUT_MS = 30000;
 
@@ -35,24 +36,39 @@ export async function GET(
 ) {
   const { path } = await params;
 
-  const homeserver = request.nextUrl.searchParams.get('homeserver');
-  if (!homeserver) {
-    return NextResponse.json(
-      { error: 'Missing homeserver URL. Provide via ?homeserver= parameter.' },
-      { status: 400 }
-    );
-  }
+  // Enterprise WeCom sessions resolve their Matrix media through the
+  // Controller's authenticated enterprise proxy (the credential stays in the
+  // HttpOnly dashboard session); regular sessions keep the ?homeserver= flow.
+  let wecom: { token: string; url: string } | null = null;
   try {
-    // SEC-05：media 请求会转发调用方的 Authorization header，目标必须入白名单。
-    validateHomeserverUrl(homeserver, { requireAllowlist: true });
-  } catch (err) {
-    if (err instanceof HomeserverValidationError) {
+    wecom = wecomMatrix(request);
+  } catch {
+    return NextResponse.json({ error: '企业微信登录已失效，请重新登录' }, { status: 401 });
+  }
+  let targetBase: string;
+  if (wecom) {
+    targetBase = wecom.url;
+  } else {
+    const homeserver = request.nextUrl.searchParams.get('homeserver');
+    if (!homeserver) {
       return NextResponse.json(
-        { error: err.message, reason: err.reason },
-        { status: 403 }
+        { error: 'Missing homeserver URL. Provide via ?homeserver= parameter.' },
+        { status: 400 }
       );
     }
-    return NextResponse.json({ error: 'Invalid homeserver URL' }, { status: 400 });
+    try {
+      // SEC-05：media 请求会转发调用方的 Authorization header，目标必须入白名单。
+      validateHomeserverUrl(homeserver, { requireAllowlist: true });
+    } catch (err) {
+      if (err instanceof HomeserverValidationError) {
+        return NextResponse.json(
+          { error: err.message, reason: err.reason },
+          { status: 403 }
+        );
+      }
+      return NextResponse.json({ error: 'Invalid homeserver URL' }, { status: 400 });
+    }
+    targetBase = homeserver;
   }
 
   if (!path.length || path.some((seg) => !seg || seg === '.' || seg === '..')) {
@@ -65,13 +81,13 @@ export async function GET(
     if (key !== 'homeserver') query.set(key, value);
   });
   const qs = query.toString();
-  const targetUrl = `${homeserver}/_matrix/media/${mediaPath}${qs ? `?${qs}` : ''}`;
+  const targetUrl = `${targetBase}/_matrix/media/${mediaPath}${qs ? `?${qs}` : ''}`;
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     const headers: Record<string, string> = {};
-    const auth = request.headers.get('Authorization');
+    const auth = wecom ? `Bearer ${wecom.token}` : request.headers.get('Authorization');
     if (auth) headers.Authorization = auth;
     const range = request.headers.get('Range');
     const ifRange = request.headers.get('If-Range');

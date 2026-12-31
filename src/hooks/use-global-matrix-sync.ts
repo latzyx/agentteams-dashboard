@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { historyKey, roomHistory } from '@/lib/matrix-history';
 import { useMatrixStore } from '@/lib/matrix-store';
+import { getMatrixAccess, useMatrixAccess } from '@/lib/matrix-access';
 import { useTaskStore, markEventSeen } from '@/lib/task-store';
 import { expireRoomConfirmations, ingestHitlTimelineEvents, useHitlInboxStore } from '@/lib/hitl-inbox';
 import { isWorkflowPayload } from '@/lib/a2ui/workflow';
@@ -58,19 +59,16 @@ const NAME_PROBE_CONCURRENCY = 6;
  */
 export function useGlobalMatrixSync(): void {
   const queryClient = useQueryClient();
-  const homeserver = useMatrixStore((s) => s.homeserver);
-  const accessToken = useMatrixStore((s) => s.accessToken);
-  const isLoggedIn = useMatrixStore((s) => s.isLoggedIn);
-  const userId = useMatrixStore((s) => s.userId);
+  const { homeserver, accessToken, isLoggedIn, userId, connected } = useMatrixAccess();
 
   useEffect(() => {
-    if (!isLoggedIn || !homeserver || !accessToken) return;
+    if (!connected || !isLoggedIn) return;
 
-    const generation = useMatrixStore.getState().syncGeneration;
+    const generation = getMatrixAccess().syncGeneration;
     const isStale = () => {
-      const current = useMatrixStore.getState();
+      const current = getMatrixAccess();
       return current.syncGeneration !== generation || current.accessToken !== accessToken ||
-        current.homeserver !== homeserver || current.userId !== userId;
+        current.homeserver !== homeserver || current.userId !== userId || !current.connected;
     };
 
     // FUNC-01: the in-flight flag is per-effect (closure), NOT a hook-level
@@ -558,5 +556,5 @@ export function useGlobalMatrixSync(): void {
       clearTimeout(timeoutId);
       useHitlInboxStore.getState().clearConfirmations();
     };
-  }, [homeserver, accessToken, isLoggedIn, userId, queryClient]);
+  }, [homeserver, accessToken, isLoggedIn, userId, connected, queryClient]);
 }

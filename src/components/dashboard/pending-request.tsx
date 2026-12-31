@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { useMatrixAccess } from '@/lib/matrix-access';
 import { matrixApi } from '@/lib/matrix-api';
 import { type HitlConfirmation, resolveEventContent } from '@/lib/hitl-inbox';
 import { normalizeToBlocks } from '@/lib/a2ui/normalize';
@@ -26,11 +26,11 @@ export function PendingRequest({ item, children }: { item: HitlConfirmation; chi
 }
 
 function PendingRequestCard({ item }: { item: HitlConfirmation }) {
-  const { homeserver, accessToken, userId } = useMatrixStore();
+  const { homeserver, accessToken, userId, hasSession: connected } = useMatrixAccess();
   const send = useMatrixSendMessage();
   const request = useQuery({
     queryKey: ['pending-request', item.roomId, item.eventId],
-    enabled: !!homeserver && !!accessToken,
+    enabled: connected,
     queryFn: async () => matrixApi.getRoomEvent(homeserver!, accessToken!, item.roomId, item.eventId),
   });
   const content = request.data ? resolveEventContent(request.data) : null;

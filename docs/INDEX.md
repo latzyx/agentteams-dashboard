@@ -25,6 +25,7 @@
 - [runtime-approval.md](runtime-approval.md) - Runtime 工具审批协议（`org.agentteams.approval`，QwenPaw 与 Codex Harness）
 - [worker-list-compatibility.md](worker-list-compatibility.md) - Worker 列表投影与条件读：Controller 各代能力组合下的 Dashboard 行为
 - [superagent-workspace.md](superagent-workspace.md) - 工作区信息架构（助手 / 我的团队 / 工作台 / 资产中心 / 成员与团队 / 观测与治理）
+- [enterprise-dashboard.md](enterprise-dashboard.md) - 企业版 Dashboard：根路径部署、同源企业代理路由、WeCom 登录链路、中间件缓存策略与已知限制
 - [plugin-development.md](plugin-development.md) / [plugin-development.zh-CN.md](plugin-development.zh-CN.md) - 插件开发指南
 - [plugin-system-design.md](plugin-system-design.md) - 插件系统设计
 - [项目.md](项目.md) - 项目（Projects）功能使用指南（用户视角）

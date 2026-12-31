@@ -1,10 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDefaultControllerUrl } from '../../agentteams/proxy-helper';
 import { validRoomRef } from '@/lib/room-file';
+import {
+  getSessionFromRequest,
+  isWecomCredential,
+  wecomCredentialToken,
+} from '@/lib/dashboard-session';
 
 // Pin the upstream. Never forward the Matrix bearer to a browser-supplied host.
 async function forward(request: NextRequest) {
-  const token = request.headers.get('authorization');
+  let token = request.headers.get('authorization');
+  if (!token?.startsWith('Bearer ')) {
+    // WeCom sessions carry their credential in the HttpOnly Dashboard session
+    // cookie; no browser-supplied Matrix bearer is needed.
+    const session = getSessionFromRequest(request);
+    const wecomToken = session && isWecomCredential(session.credential)
+      ? wecomCredentialToken(session.credential)
+      : null;
+    if (wecomToken) token = 'Bearer ' + wecomToken;
+  }
   if (!token?.startsWith('Bearer ')) return NextResponse.json({ error: '请登录 Matrix' }, { status: 401 });
   const query = request.nextUrl.searchParams;
   const read = request.method === 'GET';

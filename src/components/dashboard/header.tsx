@@ -23,6 +23,7 @@ import {
 import { isComposing, isDesktopHover } from '@/lib/desktop-interactions';
 import { apiUrl, requestJson } from '@/lib/api-base';
 import { useMatrixStore } from '@/lib/matrix-store';
+import { useWecomSession } from '@/lib/wecom-session';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -337,6 +338,7 @@ export function DashboardHeader({
           void adminPassword.refetch();
         }} onChanged={() => {
           useMatrixStore.getState().logout();
+          useWecomSession.getState().clear();
           handleLogout();
         }} />}
 

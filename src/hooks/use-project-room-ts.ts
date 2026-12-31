@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useQueries } from '@tanstack/react-query';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { useMatrixAccess } from '@/lib/matrix-access';
 import { fetchProjectRoomTs } from '@/lib/project-room-ts';
 import type { BoardProject } from '@/hooks/use-task-board';
 
@@ -18,9 +18,7 @@ export function useProjectRoomTimestamps(
   projects: BoardProject[],
   enabled: boolean,
 ): Map<string, number> {
-  const homeserver = useMatrixStore((s) => s.homeserver);
-  const accessToken = useMatrixStore((s) => s.accessToken);
-  const isLoggedIn = useMatrixStore((s) => s.isLoggedIn);
+  const { homeserver, accessToken, connected } = useMatrixAccess();
 
   const needTs = useMemo(
     () => (enabled ? projects.filter((p) => !p.createdAt && p.roomId) : []),
@@ -31,7 +29,7 @@ export function useProjectRoomTimestamps(
     queries: needTs.map((p) => ({
       queryKey: ['project-room-ts', p.roomId],
       queryFn: () => fetchProjectRoomTs(homeserver, accessToken, p.roomId),
-      enabled: isLoggedIn && !!homeserver && !!accessToken,
+      enabled: connected,
       staleTime: 60_000,
       retry: 0,
     })),

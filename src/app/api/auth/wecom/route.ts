@@ -6,6 +6,7 @@ import {
   sessionCookieHeader,
 } from '@/lib/dashboard-session';
 import { endWecomSession, enterpriseUrl, statefulWorkspace } from '@/lib/enterprise-server';
+import { invalidateWecomIdentity } from '@/lib/wecom-identity-cache';
 
 const ticketName = '__Host-at-wecom-ticket';
 
@@ -13,8 +14,9 @@ export async function GET(request: NextRequest) {
   const ticket = request.cookies.get(ticketName)?.value;
   const headers = new Headers({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
   headers.append('Set-Cookie', ticketName + '=; Max-Age=0; Secure; HttpOnly; Path=/; SameSite=Lax');
+  const base = process.env.NEXT_PUBLIC_BASE_PATH || '';
   const home = (success: boolean) => {
-    headers.set('Location', success ? '/dashboard/' : '/dashboard/?reason=wecom');
+    headers.set('Location', success ? base + '/' : base + '/?reason=wecom');
     return new NextResponse(null, { status: 303, headers });
   };
   if (!statefulWorkspace() || !ticket || !/^[\w-]{43}$/.test(ticket)) return home(false);
@@ -43,11 +45,12 @@ export async function GET(request: NextRequest) {
       user: name,
       crLevel: permissionLevel,
       teams,
-      credential: { kind: 'matrix', token, wecomUserId: matrixUserId },
+      credential: { kind: 'wecom', token, matrixUserId },
     });
     const old = getSessionFromRequest(request);
     if (old) {
       destroySession(old.sid);
+      invalidateWecomIdentity(old.sid);
       if (!(await endWecomSession(old))) console.warn('Failed to revoke previous WeCom session');
     }
     const value = sessionCookieHeader(cookieValue, request);

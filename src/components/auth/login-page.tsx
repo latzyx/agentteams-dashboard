@@ -272,7 +272,7 @@ export function LoginPage({ onLoginSuccess, defaultUsername = '', dataPlaneRejec
             )}
           </Button>
           {wecom && <Button variant="outline" className="w-full" type="button"
-            onClick={() => window.location.assign('/api/v1/enterprise/wecom/login')}>
+            onClick={() => { window.location.href = apiUrl('/api/auth/wecom/login'); }}>
             <ShieldCheck className="size-4" />企业微信登录
           </Button>}
           {/* 登录页其余部分保持原样：只加一个「配置后端地址」按钮，

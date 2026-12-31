@@ -16,8 +16,15 @@ import type { MatrixEvent } from '@/lib/matrix-api';
 
 import { useMatrixStore } from '@/lib/matrix-store';
 
+type MatrixKeyState = {
+  homeserver: string;
+  userId: string;
+  deviceId: string;
+  syncGeneration: number;
+};
+
 // Keep the room prefix for invalidation. Never use a credential as a query key.
-export function matrixMessageKey(roomId: string | null, state = useMatrixStore.getState()) {
+export function matrixMessageKey(roomId: string | null, state: MatrixKeyState = useMatrixStore.getState()) {
   return ['matrix-messages', roomId, state.homeserver, state.userId, state.deviceId, state.syncGeneration] as const;
 }
 

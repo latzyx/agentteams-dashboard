@@ -6,7 +6,7 @@ import type { MouseEventHandler } from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { formatMatrixEvent, type DisplayMessage } from '@/hooks/use-matrix';
 import { matrixApi } from '@/lib/matrix-api';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { useMatrixAccess } from '@/lib/matrix-access';
 import { getReplyRecipient } from '../room-replies';
 
 function originalText(message: DisplayMessage) {
@@ -83,11 +83,11 @@ export function ReplyQuote({ roomId, eventId, target, memberMap, replyingUserId,
   replyingUserId?: string;
   onJump?: () => void;
 }) {
-  const { homeserver, accessToken, userId, isLoggedIn } = useMatrixStore();
+  const { homeserver, accessToken, userId, connected } = useMatrixAccess();
   const query = useQuery({
     queryKey: ['matrix-reply-target', homeserver, userId, roomId, eventId],
     queryFn: () => matrixApi.getRoomEvent(homeserver!, accessToken!, roomId!, eventId),
-    enabled: !target && !!roomId && !!homeserver && !!accessToken && isLoggedIn,
+    enabled: !target && !!roomId && connected,
     staleTime: 30_000,
     retry: false,
   });

@@ -7,7 +7,14 @@
 // leaves no stale credentials in the browser.
 import { NextResponse } from 'next/server';
 import { endWecomSession } from '@/lib/enterprise-server';
-import { clearSessionCookieHeader, destroySession, getSessionFromRequest, parseCookies } from '@/lib/dashboard-session';
+import {
+  clearSessionCookieHeader,
+  destroySession,
+  getSessionFromRequest,
+  isWecomCredential,
+  parseCookies,
+} from '@/lib/dashboard-session';
+import { invalidateWecomIdentity } from '@/lib/wecom-identity-cache';
 
 const HIGRESS_SESSION_COOKIE = '_hi_sess';
 
@@ -16,7 +23,8 @@ export async function POST(request: Request) {
   let revoked = true;
   if (session) {
     destroySession(session.sid);
-    if (session.credential?.kind === 'matrix' && session.credential.wecomUserId) {
+    invalidateWecomIdentity(session.sid);
+    if (isWecomCredential(session.credential)) {
       revoked = await endWecomSession(session);
     }
   }

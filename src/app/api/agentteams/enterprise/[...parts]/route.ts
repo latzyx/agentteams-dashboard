@@ -12,24 +12,23 @@ const operations: Record<string, RegExp> = {
   PUT: /^(mcp\/[a-z0-9-]+\/[a-z0-9.-]+|autoscale)$/,
 };
 
-async function handle(request: NextRequest, ctx: { params: Promise<{ parts: string[] }> }) {
-  const session = getSessionFromRequest(request);
-  if (!session || !statefulWorkspace()) return Response.json({ error: '请先登录' }, { status: 401 });
-  if (request.headers.get('x-agentteams-dashboard') !== '1' || !sameSite(request))
-    return Response.json({ error: '需要同源请求' }, { status: 403 });
-  const { parts } = await ctx.params;
-  const path = parts.join('/');
+// OpenAI-compatible invocation with an Endpoint key can be called by external
+// systems that have no Dashboard session cookie. Only the chat-completions
+// route accepts this path; the key itself is the credential.
+const endpointInvocation = /^endpoints\/[a-z0-9-]+\/v1\/chat\/completions$/;
+const endpointKeyBearer = /^Bearer (atk_[A-Za-z0-9_-]+)$/;
+
+function sameOriginWrite(request: NextRequest): boolean {
+  return request.headers.get('x-agentteams-dashboard') === '1' && sameSite(request);
+}
+
+async function forward(
+  request: NextRequest,
+  path: string,
+  token: string,
+  signal: AbortSignal,
+): Promise<Response> {
   const method = request.method;
-  if (parts.some((p) => !p || p === '.' || p === '..' || p.includes('/')) || !operations[method]?.test(path))
-    return new Response(null, { status: 404 });
-  if (
-    session.level < 3 &&
-    !['me', 'session/token', 'endpoints'].includes(path) &&
-    !path.endsWith('/v1/chat/completions')
-  )
-    return Response.json({ error: '需要管理员权限' }, { status: 403 });
-  const token = session.credential.kind === 'sa' ? await getAuthToken() : session.credential.token;
-  if (!token) return Response.json({ error: '当前登录未绑定 Controller 凭据' }, { status: 403 });
   const limit = path.endsWith('/completions') ? 4 * 1024 * 1024 : 128 * 1024;
   if (Number(request.headers.get('content-length')) > limit) return new Response(null, { status: 413 });
   const headers = { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' };
@@ -43,7 +42,7 @@ async function handle(request: NextRequest, ctx: { params: Promise<{ parts: stri
       cache: 'no-store',
       redirect: 'error',
       signal: AbortSignal.any([
-        request.signal,
+        signal,
         AbortSignal.timeout(
           path.startsWith('organization/') || path.endsWith('/completions') ? 310000 : 35000,
         ),
@@ -53,5 +52,39 @@ async function handle(request: NextRequest, ctx: { params: Promise<{ parts: stri
   } catch {
     return Response.json({ error: '连接中断，请刷新并核对操作结果' }, { status: 502, headers });
   }
+}
+
+async function handle(request: NextRequest, ctx: { params: Promise<{ parts: string[] }> }) {
+  const { parts } = await ctx.params;
+  const path = parts.join('/');
+  const method = request.method;
+  if (parts.some((p) => !p || p === '.' || p === '..' || p.includes('/')) || !operations[method]?.test(path))
+    return new Response(null, { status: 404 });
+
+  const session = getSessionFromRequest(request);
+  if (!session) {
+    // External OpenAI-compatible endpoint invocation with an atk_ key.
+    if (
+      method === 'POST' &&
+      endpointInvocation.test(path) &&
+      statefulWorkspace()
+    ) {
+      const token = endpointKeyBearer.exec(request.headers.get('authorization') ?? '')?.[1];
+      if (token) return forward(request, path, token, request.signal);
+      return Response.json({ error: '请提供 Endpoint 调用密钥' }, { status: 401 });
+    }
+    return Response.json({ error: '请先登录' }, { status: 401 });
+  }
+  if (!statefulWorkspace()) return Response.json({ error: '请先登录' }, { status: 401 });
+  if (!sameOriginWrite(request)) return Response.json({ error: '需要同源请求' }, { status: 403 });
+  if (
+    session.level < 3 &&
+    !['me', 'session/token', 'endpoints'].includes(path) &&
+    !path.endsWith('/v1/chat/completions')
+  )
+    return Response.json({ error: '需要管理员权限' }, { status: 403 });
+  const token = session.credential.kind === 'sa' ? await getAuthToken() : session.credential.token;
+  if (!token) return Response.json({ error: '当前登录未绑定 Controller 凭据' }, { status: 403 });
+  return forward(request, path, token, request.signal);
 }
 export { handle as GET, handle as POST, handle as PUT, handle as DELETE };

@@ -21,7 +21,7 @@ import {
   Download,
 } from 'lucide-react';
 import { mxcToDownloadUrl } from '@/lib/matrix-media';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { useMatrixAccess } from '@/lib/matrix-access';
 import { matrixApi } from '@/lib/matrix-api';
 import { roomAttachment, type RoomAttachment } from '@/lib/room-file';
 import { RoomFileDownload } from './room-file-download';
@@ -113,8 +113,7 @@ async function fetchRoomFiles(homeserver: string, roomId: string): Promise<RoomF
 }
 
 export function RoomFilesPanel({ roomId }: { roomId: string }) {
-  const homeserver = useMatrixStore((s) => s.homeserver);
-  const accessToken = useMatrixStore((s) => s.accessToken);
+  const { homeserver, connected } = useMatrixAccess();
   const [selectedFile, setSelectedFile] = useState<RoomFile | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState<Date | null>(null);
@@ -123,10 +122,10 @@ export function RoomFilesPanel({ roomId }: { roomId: string }) {
   const { data, isLoading, error, refetch } = useQuery<RoomFilesResult>({
     queryKey: ['room-files', roomId],
     queryFn: () => {
-      if (!homeserver || !accessToken) return Promise.resolve({ files: [], totalSize: 0 });
+      if (!connected) return Promise.resolve({ files: [], totalSize: 0 });
       return fetchRoomFiles(homeserver, roomId);
     },
-    enabled: !!roomId && !!homeserver && !!accessToken,
+    enabled: !!roomId && connected,
     retry: 1,
     placeholderData: (previousData) => previousData,
     throwOnError: false,

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
 import { matrixApi, MatrixEvent, type MatrixImage } from '@/lib/matrix-api';
 import { useMatrixStore } from '@/lib/matrix-store';
+import { getMatrixAccess, useMatrixAccess } from '@/lib/matrix-access';
 import { isWorkflowPayload, type WorkflowPayload } from '@/lib/a2ui/workflow';
 import type { FileRef } from '@/lib/file-refs';
 import { parseAgentRunBlocks, type ParsedA2uiBlock } from '@/lib/a2ui/parser';
@@ -19,8 +20,7 @@ import { historyPage } from './history-page';
 
 // Helper to get Matrix connection params
 function useMatrixParams() {
-  const { homeserver, accessToken, isLoggedIn, userId } = useMatrixStore();
-  return { homeserver, accessToken, isLoggedIn, userId };
+  return useMatrixAccess();
 }
 
 // ============ Typing Users Store ============
@@ -312,24 +312,18 @@ export function useMatrixRoomSearch(
   term: string,
   options: { enabled?: boolean } = {},
 ) {
-  const { homeserver, accessToken, isLoggedIn } = useMatrixParams();
+  const { homeserver, accessToken, connected } = useMatrixParams();
   const trimmed = term.trim();
 
   return useQuery({
     queryKey: ['matrix-room-search', roomId, trimmed],
     queryFn: async () => {
-      if (!homeserver || !accessToken || !roomId) return { hits: [], unsupported: false };
+      if (!connected || !roomId) return { hits: [], unsupported: false };
       return matrixApi.searchRoomMessages(homeserver, accessToken, roomId, trimmed, {
         limit: 100,
       });
     },
-    enabled:
-      options.enabled !== false &&
-      isLoggedIn &&
-      !!roomId &&
-      !!homeserver &&
-      !!accessToken &&
-      trimmed.length >= 2,
+    enabled: options.enabled !== false && connected && !!roomId && trimmed.length >= 2,
     // 搜索是边打字边触发的，同一个房间同一个词短期内不再打上游。
     staleTime: 30000,
   });
@@ -343,7 +337,7 @@ export function useMatrixRoomSearch(
  * 自带这个字段，所以不需要为每条命中再发一次请求。
  */
 export function useMatrixMessageSearch(term: string, options: { enabled?: boolean } = {}) {
-  const { homeserver, accessToken, isLoggedIn } = useMatrixParams();
+  const { homeserver, accessToken, connected } = useMatrixParams();
   const trimmed = term.trim();
 
   return useQuery({
@@ -352,25 +346,20 @@ export function useMatrixMessageSearch(term: string, options: { enabled?: boolea
       matrixApi.searchRoomMessages(homeserver ?? '', accessToken ?? '', null, trimmed, {
         limit: 20,
       }),
-    enabled:
-      options.enabled !== false &&
-      isLoggedIn &&
-      !!homeserver &&
-      !!accessToken &&
-      trimmed.length >= 2,
+    enabled: options.enabled !== false && connected && trimmed.length >= 2,
     staleTime: 30000,
   });
 }
 
 export function useMatrixRoomMessages(roomId: string | null, historyLimit?: () => number) {
-  const session = useMatrixStore();
+  const session = useMatrixAccess();
   const client = useQueryClient();
-  const { homeserver, accessToken, isLoggedIn } = session;
+  const { homeserver, accessToken, connected } = session;
 
   return useInfiniteQuery({
     queryKey: matrixMessageKey(roomId, session),
     queryFn: async ({ pageParam }) => {
-      if (!homeserver || !accessToken || !roomId) {
+      if (!connected || !roomId) {
         return { chunk: [], start: '', end: '' };
       }
       const data = pageParam
@@ -380,8 +369,8 @@ export function useMatrixRoomMessages(roomId: string | null, historyLimit?: () =
       // this room had no message cache (buffered by useGlobalMatrixSync).
       // Only the first page (latest events) participates — history pages
       // fetched via "load more" are immutable.
-      if (pageParam === undefined && session.accessToken === useMatrixStore.getState().accessToken &&
-          session.syncGeneration === useMatrixStore.getState().syncGeneration) {
+      if (pageParam === undefined && session.userId === getMatrixAccess().userId &&
+          session.syncGeneration === getMatrixAccess().syncGeneration) {
         const buffered = consumeBufferedEvents(roomId);
         if (buffered.length > 0) {
           data.chunk = mergeRawEventsInto(data.chunk, buffered);
@@ -391,7 +380,7 @@ export function useMatrixRoomMessages(roomId: string | null, historyLimit?: () =
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.end || undefined,
-    enabled: isLoggedIn && !!roomId && !!homeserver && !!accessToken,
+    enabled: connected && !!roomId,
     staleTime: 5000,
     gcTime: 10 * 60 * 1000,
   });
@@ -401,11 +390,11 @@ export function useMatrixRoomMessages(roomId: string | null, historyLimit?: () =
 // only the matching notices, without changing scroll position or read markers.
 export function useEarlierExecutionNotices(roomId: string, before: string | undefined, runs: [string, string][]) {
   const client = useQueryClient();
-  const session = useMatrixStore();
-  const { homeserver, accessToken, isLoggedIn } = session;
+  const session = useMatrixAccess();
+  const { connected } = session;
   return useQuery({
     queryKey: ['matrix-execution-notices', ...matrixMessageKey(roomId, session), before, runs],
-    enabled: !!(before && runs.length && isLoggedIn && homeserver && accessToken),
+    enabled: !!(before && runs.length && connected),
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -437,15 +426,15 @@ export function useEarlierExecutionNotices(roomId: string, before: string | unde
 // ============ Room Members ============
 
 export function useMatrixRoomMembers(roomId: string | null) {
-  const { homeserver, accessToken, isLoggedIn } = useMatrixParams();
+  const { homeserver, accessToken, connected } = useMatrixParams();
 
   return useQuery({
     queryKey: ['matrix-members', roomId],
     queryFn: async () => {
-      if (!homeserver || !accessToken || !roomId) return { chunk: [] };
+      if (!connected || !roomId) return { chunk: [] };
       return matrixApi.getRoomMembers(homeserver, accessToken, roomId);
     },
-    enabled: isLoggedIn && !!roomId && !!homeserver && !!accessToken,
+    enabled: connected && !!roomId,
     staleTime: 30000,
   });
 }
@@ -453,15 +442,15 @@ export function useMatrixRoomMembers(roomId: string | null) {
 // ============ Room State ============
 
 export function useMatrixRoomState(roomId: string | null) {
-  const { homeserver, accessToken, isLoggedIn } = useMatrixParams();
+  const { homeserver, accessToken, connected } = useMatrixParams();
 
   return useQuery({
     queryKey: ['matrix-state', roomId],
     queryFn: async () => {
-      if (!homeserver || !accessToken || !roomId) return [];
+      if (!connected || !roomId) return [];
       return matrixApi.getRoomState(homeserver, accessToken, roomId);
     },
-    enabled: isLoggedIn && !!roomId && !!homeserver && !!accessToken,
+    enabled: connected && !!roomId,
     staleTime: 60000,
   });
 }
@@ -470,13 +459,13 @@ export function useMatrixRoomState(roomId: string | null) {
 
 export function useMatrixSendMessage() {
   const queryClient = useQueryClient();
-  const { homeserver, accessToken } = useMatrixParams();
+  const { homeserver, accessToken, connected } = useMatrixParams();
   const runtimeMap = useRuntimeMap();
   const humanUserIds = useHumanMatrixIds();
 
   return useMutation({
     mutationFn: async ({ roomId, body, formattedBody, extra, mentions, relatesTo }: { roomId: string; body: string; formattedBody?: string; extra?: Record<string, unknown>; mentions?: { user_ids: string[] }; relatesTo?: { rel_type?: string; event_id?: string; 'm.in_reply_to'?: { event_id: string } } }) => {
-      if (!homeserver || !accessToken) throw new Error('Not logged in to Matrix');
+      if (!connected) throw new Error('Not logged in to Matrix');
       return matrixApi.sendMessage(homeserver, accessToken, roomId, body, {
         trackReadStatus: true,
         agentUserIds: Object.keys(runtimeMap),
@@ -507,19 +496,19 @@ export function useMatrixSendMessage() {
  * timeline by formatMatrixEvents.
  */
 export function useMatrixThreadMessages(roomId: string | null, threadId: string | null) {
-  const { homeserver, accessToken, isLoggedIn } = useMatrixParams();
+  const { homeserver, accessToken, connected } = useMatrixParams();
 
   return useQuery({
     queryKey: ['matrix-thread', roomId, threadId],
     queryFn: async () => {
-      if (!homeserver || !accessToken || !roomId || !threadId) {
+      if (!connected || !roomId || !threadId) {
         return { chunk: [], next_batch: '' };
       }
       return matrixApi.getRoomRelations(homeserver, accessToken, roomId, threadId, 'm.thread', {
         limit: 50,
       });
     },
-    enabled: isLoggedIn && !!roomId && !!threadId && !!homeserver && !!accessToken,
+    enabled: connected && !!roomId && !!threadId,
     staleTime: 5000,
   });
 }
@@ -527,26 +516,26 @@ export function useMatrixThreadMessages(roomId: string | null, threadId: string 
 // ============ Read Marker (m.fully_read) ============
 
 export function useMatrixReadMarker(roomId: string | null) {
-  const { homeserver, accessToken, isLoggedIn, userId } = useMatrixParams();
+  const { homeserver, accessToken, connected, userId } = useMatrixParams();
 
   return useQuery({
     queryKey: ['matrix-read-marker', roomId],
     queryFn: async () => {
-      if (!homeserver || !accessToken || !userId || !roomId) return { event_id: '' };
+      if (!connected || !userId || !roomId) return { event_id: '' };
       return matrixApi.getReadMarker(homeserver, accessToken, userId, roomId);
     },
-    enabled: isLoggedIn && !!roomId && !!userId && !!homeserver && !!accessToken,
+    enabled: connected && !!roomId && !!userId,
     staleTime: 30000,
   });
 }
 
 export function useMatrixSetReadMarker() {
   const queryClient = useQueryClient();
-  const { homeserver, accessToken, userId } = useMatrixParams();
+  const { homeserver, accessToken, userId, connected } = useMatrixParams();
 
   return useMutation({
     mutationFn: async ({ roomId, eventId }: { roomId: string; eventId: string }) => {
-      if (!homeserver || !accessToken || !userId) return;
+      if (!connected || !userId) return;
       return matrixApi.setReadMarker(homeserver, accessToken, userId, roomId, eventId);
     },
     onSuccess: (_data, variables) => {
@@ -560,11 +549,11 @@ export function useMatrixSetReadMarker() {
  * never disturb the UI (the read position still flows through m.fully_read).
  */
 export function useMatrixSendReadReceipt() {
-  const { homeserver, accessToken } = useMatrixParams();
+  const { homeserver, accessToken, connected } = useMatrixParams();
 
   return useMutation({
     mutationFn: async ({ roomId, eventId }: { roomId: string; eventId: string }) => {
-      if (!homeserver || !accessToken) return;
+      if (!connected) return;
       return matrixApi.sendReadReceipt(homeserver, accessToken, roomId, eventId);
     },
     onError: (err) => {
@@ -577,11 +566,11 @@ export function useMatrixSendReadReceipt() {
 
 export function useMatrixEditMessage() {
   const queryClient = useQueryClient();
-  const { homeserver, accessToken } = useMatrixParams();
+  const { homeserver, accessToken, connected } = useMatrixParams();
 
   return useMutation({
     mutationFn: async ({ roomId, eventId, body, msgtype, image }: { roomId: string; eventId: string; body: string; msgtype?: string; image?: MatrixImage }) => {
-      if (!homeserver || !accessToken) throw new Error('Not logged in to Matrix');
+      if (!connected) throw new Error('Not logged in to Matrix');
       return matrixApi.editMessage(homeserver, accessToken, roomId, eventId, body, { msgtype, image });
     },
     onSuccess: (_data, variables) => {
@@ -593,11 +582,11 @@ export function useMatrixEditMessage() {
 
 export function useMatrixRedactMessage() {
   const queryClient = useQueryClient();
-  const { homeserver, accessToken } = useMatrixParams();
+  const { homeserver, accessToken, connected } = useMatrixParams();
 
   return useMutation({
     mutationFn: async ({ roomId, eventId, reason }: { roomId: string; eventId: string; reason?: string }) => {
-      if (!homeserver || !accessToken) throw new Error('Not logged in to Matrix');
+      if (!connected) throw new Error('Not logged in to Matrix');
       return matrixApi.redactMessage(homeserver, accessToken, roomId, eventId, reason);
     },
     onSuccess: (_data, variables) => {
@@ -610,11 +599,11 @@ export function useMatrixRedactMessage() {
 // ============ Upload Media Mutation ============
 
 export function useMatrixUploadMedia() {
-  const { homeserver, accessToken } = useMatrixParams();
+  const { homeserver, accessToken, connected } = useMatrixParams();
 
   return useMutation({
     mutationFn: async ({ roomId, file }: { roomId: string; file: File }) => {
-      if (!homeserver || !accessToken) throw new Error('Not logged in to Matrix');
+      if (!connected) throw new Error('Not logged in to Matrix');
       return matrixApi.uploadMedia(homeserver, accessToken, roomId, file);
     },
   });
@@ -633,7 +622,7 @@ export function useMatrixUploadMedia() {
  */
 export function useTypingNotification(roomId: string | null, options: { idleMs?: number; throttleMs?: number } = {}) {
   const { idleMs = 4000, throttleMs = 4000 } = options;
-  const { homeserver, accessToken, userId, isLoggedIn } = useMatrixParams();
+  const { homeserver, accessToken, userId, connected } = useMatrixParams();
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSentRef = useRef(0);
   const isTypingRef = useRef(false);
@@ -646,11 +635,11 @@ export function useTypingNotification(roomId: string | null, options: { idleMs?:
   }, []);
 
   const send = useCallback((typing: boolean) => {
-    if (!homeserver || !accessToken || !userId || !roomId || !isLoggedIn) return;
+    if (!connected || !userId || !roomId) return;
     matrixApi.sendTyping(homeserver, accessToken, roomId, userId, typing).catch(() => {
       // fire-and-forget
     });
-  }, [homeserver, accessToken, userId, roomId, isLoggedIn]);
+  }, [homeserver, accessToken, userId, roomId, connected]);
 
   const stopTyping = useCallback(() => {
     clearIdleTimer();

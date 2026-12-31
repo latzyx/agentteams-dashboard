@@ -173,7 +173,7 @@ function buildHeaders(accessToken?: string, extra: Record<string, string> = {}):
 function buildMatrixUrl(path: string, params: Record<string, string | number | undefined>): string {
   const search = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined) search.set(k, String(v));
+    if (v !== undefined && v !== null && v !== '') search.set(k, String(v));
   }
   const qs = search.toString();
   const base = apiUrl(path);

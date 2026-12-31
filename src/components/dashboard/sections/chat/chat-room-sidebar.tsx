@@ -65,7 +65,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { useMatrixAccess } from '@/lib/matrix-access';
 import { matrixApi } from '@/lib/matrix-api';
 import { useInviteStore, type Invite } from '@/lib/matrix-invite-store';
 import { RoomListItem } from './room-list-item';
@@ -121,8 +121,7 @@ function shortUserId(userId: string | null | undefined): string | null {
  *  drops the entry automatically. */
 export function InviteInbox() {
   const invites = useInviteStore((s) => s.invites);
-  const homeserver = useMatrixStore((s) => s.homeserver);
-  const accessToken = useMatrixStore((s) => s.accessToken);
+  const { homeserver, accessToken, connected } = useMatrixAccess();
   const list = Object.values(invites).sort((a, b) => (b.originTs ?? 0) - (a.originTs ?? 0));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<Record<string, 'join' | 'leave' | undefined>>({});
@@ -130,7 +129,7 @@ export function InviteInbox() {
 
   const callJoin = useCallback(
     async (inv: Invite) => {
-      if (!homeserver || !accessToken) return;
+      if (!connected) return;
       setPending((p) => ({ ...p, [inv.roomId]: 'join' }));
       setErrors((e) => {
         const n = { ...e };
@@ -150,12 +149,12 @@ export function InviteInbox() {
         });
       }
     },
-    [accessToken, homeserver],
+    [accessToken, homeserver, connected],
   );
 
   const callLeave = useCallback(
     async (inv: Invite) => {
-      if (!homeserver || !accessToken) return;
+      if (!connected) return;
       setPending((p) => ({ ...p, [inv.roomId]: 'leave' }));
       setErrors((e) => {
         const n = { ...e };
@@ -177,7 +176,7 @@ export function InviteInbox() {
         });
       }
     },
-    [accessToken, homeserver],
+    [accessToken, homeserver, connected],
   );
 
   // HITL card may request a jump to the inbox — render the inbox row visible

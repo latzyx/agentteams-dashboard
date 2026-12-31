@@ -1,34 +1,50 @@
 import type { NextRequest } from 'next/server';
-import { getSessionFromRequest, type DashboardSession } from './dashboard-session';
+import {
+  getSessionFromRequest,
+  isWecomCredential,
+  wecomCredentialToken,
+  type DashboardSession,
+} from './dashboard-session';
 import { isStatelessAuthMode } from './static-mode';
 import { getDefaultControllerUrl } from '@/app/api/agentteams/proxy-helper';
 
 export const enterpriseUrl = () => getDefaultControllerUrl().replace(/\/$/, '') + '/api/v1/enterprise';
 
+/**
+ * Enterprise workspace availability.
+ *
+ * No longer tied to `NEXT_PUBLIC_BASE_PATH === '/dashboard'`: deployments at
+ * the root path (`NEXT_PUBLIC_BASE_PATH` unset/empty) support the same
+ * stateful enterprise surface. Operators can still disable the extensions
+ * explicitly with `AGENTTEAMS_ENTERPRISE_ENABLED=false`.
+ */
 export function statefulWorkspace() {
+  const flag = process.env.AGENTTEAMS_ENTERPRISE_ENABLED;
   return (
-    process.env.NEXT_PUBLIC_BASE_PATH === '/dashboard' &&
+    flag !== 'false' &&
+    flag !== '0' &&
     !isStatelessAuthMode() &&
     process.env.AGENTTEAMS_AUTH_DISABLED !== 'true'
   );
 }
 
 export function wecomToken(session: DashboardSession | null) {
-  return session?.credential.kind === 'matrix' && session.credential.wecomUserId
-    ? session.credential.token
-    : null;
+  return session ? wecomCredentialToken(session.credential) : null;
 }
 
-// Both lookups must agree. Never combine a server-side bearer and a user-supplied URL.
+/**
+ * Resolve a WeCom Matrix access route from the server-side session.
+ *
+ * The credential comes from the HttpOnly Dashboard session cookie; legacy
+ * `Bearer dashboard-wecom` + `https://wecom.invalid` sentinels are no longer
+ * required (or trusted). Same-origin is still enforced because the request
+ * rides on the session cookie.
+ */
 export function wecomMatrix(request: NextRequest) {
-  if (request.headers.get('authorization') !== 'Bearer dashboard-wecom') return null;
-  const token = wecomToken(getSessionFromRequest(request));
-  if (
-    !token ||
-    request.nextUrl.searchParams.get('homeserver') !== 'https://wecom.invalid' ||
-    !sameSite(request)
-  )
-    throw new Error('企业微信登录已失效，请重新登录');
+  const session = getSessionFromRequest(request);
+  if (!session || !isWecomCredential(session.credential)) return null;
+  const token = wecomCredentialToken(session.credential);
+  if (!token || !sameSite(request)) throw new Error('企业微信登录已失效，请重新登录');
   return { token, url: enterpriseUrl() + '/matrix' };
 }
 

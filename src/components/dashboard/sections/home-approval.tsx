@@ -1,6 +1,6 @@
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { useChatRoomAccess } from '@/hooks/use-chat-room-access';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { getMatrixAccess, useMatrixAccess } from '@/lib/matrix-access';
 import { matrixApi } from '@/lib/matrix-api';
 import { useHitlInboxStore, type HitlConfirmation } from '@/lib/hitl-inbox';
 import { openChatRoom } from '@/lib/open-chat-room';
@@ -8,12 +8,13 @@ import { ConfirmationCard } from './chat/confirmation-card';
 import { buildConfirmationReply, type ConfirmationAnswerField } from './chat/confirmation-reply';
 
 export function HomeApproval({ item, close }: { item: HitlConfirmation; close: () => void }) {
-  const { historySession } = useMatrixStore();
+  const { historySession } = useMatrixAccess();
   const access = useChatRoomAccess();
   async function send(content: string, answer?: ConfirmationAnswerField) {
-    const session = useMatrixStore.getState();
+    const session = getMatrixAccess();
     if (
       !session.isLoggedIn ||
+      !session.connected ||
       session.historySession !== historySession ||
       useHitlInboxStore.getState().confirmations[item.id] !== item
     )
@@ -30,7 +31,7 @@ export function HomeApproval({ item, close }: { item: HitlConfirmation; close: (
         'com.agentteams.answer': answer && { ...answer, agent_id: item.sender },
       },
     );
-    return !!receipt.event_id && useMatrixStore.getState().historySession === historySession;
+    return !!receipt.event_id && getMatrixAccess().historySession === historySession;
   }
   return (
     <Sheet

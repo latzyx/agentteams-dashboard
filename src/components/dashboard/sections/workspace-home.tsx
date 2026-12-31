@@ -20,7 +20,7 @@ import { useSkills } from '@/hooks/use-skill-center';
 import { useMcpServers } from '@/hooks/use-agentteams-mcps';
 import { useSectionStore } from '@/lib/section-store';
 import { openChatRoom } from '@/lib/open-chat-room';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { useMatrixAccess } from '@/lib/matrix-access';
 import { openNotificationTarget } from '@/lib/notification-nav';
 import { useNotificationStore } from '@/lib/notification-store';
 import { mainTasks, subtaskProgress } from '@/lib/task-hierarchy';
@@ -79,7 +79,7 @@ export function WorkspaceHome({
   const assistant = useHomeAssistant(managers, teams);
   const level = useAgentTeamsStore((s) => s.userLevel);
   const user = useAgentTeamsStore((s) => s.sessionUser);
-  const { isLoggedIn, userId, homeserver, previousLogin, historySession, accessToken } = useMatrixStore();
+  const { isLoggedIn, userId, homeserver, previousLogin, historySession, accessToken, connected } = useMatrixAccess();
   const recipient = isLoggedIn ? userId : '';
   const access = useChatRoomAccess();
   const key = conversationStorageKey(homeserver, recipient);
@@ -108,7 +108,7 @@ export function WorkspaceHome({
   const history = useQuery({
     queryKey: ['home-last-assistant', historySession, ids],
     enabled:
-      !!recipient && !!accessToken && ids.length > 0 && !assistants.some((room) => meta[room.id]?.lastSentTs),
+      !!recipient && connected && ids.length > 0 && !assistants.some((room) => meta[room.id]?.lastSentTs),
     staleTime: 60000,
     retry: false,
     queryFn: async () => {

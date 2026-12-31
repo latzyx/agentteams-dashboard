@@ -52,7 +52,7 @@ import { withLeaderAccess } from './sections/chat/agent-conversations';
 import { isManagedHuman } from './sections/humans/human-selectors';
 import { useChatRoomAccess } from '@/hooks/use-chat-room-access';
 import { DashboardVoice } from './sections/chat/components/AssistantRail';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { useMatrixAccess } from '@/lib/matrix-access';
 import { isTeamAdmin } from '@/lib/team-access';
 import styles from './workspace.module.css';
 import { workspaceMenuFor, workspaceMenus } from './workspace-navigation';
@@ -173,14 +173,13 @@ export function AgentTeamsDashboard() {
   const taskBoardVisible = useAgentTeamsStore((s) => s.taskBoardVisible);
   const userLevel = useAgentTeamsStore((s) => s.userLevel);
   const sessionUser = useAgentTeamsStore((s) => s.sessionUser);
-  const voiceToken = useMatrixStore(s => s.accessToken);
+  const { accessToken: voiceToken, userId: matrixUserId } = useMatrixAccess();
   // Resolve just the component before a voice jump so the first render needn't
   // suspend on an already downloaded chunk. No task data is requested here.
   const [voiceTasks, setVoiceTasks] = useState<React.ComponentType | null>(null);
   const prepareVoiceTasks = useCallback(({ busy }: { busy: boolean }) => {
     if (busy) void loadTasks().then(m => setVoiceTasks(() => m.TasksSection)).catch(() => {});
   }, []);
-  const matrixUserId = useMatrixStore((s) => s.userId);
   const notifications = useNotificationStore((s) => s.notifications);
   const { searchQuery, setSearchQuery } = useSearch();
   usePhaseWatcher(matrixUserId);

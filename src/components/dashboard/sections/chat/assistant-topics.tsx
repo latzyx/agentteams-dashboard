@@ -5,7 +5,7 @@ import { consumeBufferedEvents, matrixMessageKey } from '@/lib/matrix-sync-buffe
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Ellipsis, Trash2, MessageCircle, Plus, ArrowLeft, Pencil, Archive, ArchiveRestore } from 'lucide-react';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { getMatrixAccess, useMatrixAccess } from '@/lib/matrix-access';
 import { apiUrl } from '@/lib/api-base';
 import { matrixApi } from '@/lib/matrix-api';
 import { useRoomMetaStore } from '@/hooks/use-matrix';
@@ -29,7 +29,7 @@ async function request<T>(url: string, method = 'GET', body?: object): Promise<T
 }
 
 function useTopicDirectory(main: RoomInfo | null, manager?: string, archiveOnly = false) {
-  const { userId, homeserver, syncGeneration } = useMatrixStore();
+  const { userId, homeserver, syncGeneration } = useMatrixAccess();
   const scope = JSON.stringify([homeserver, userId, syncGeneration, main?.id]);
   const url = apiUrl('/api/agentteams/assistant/conversations') + '?' +
     new URLSearchParams(main?.team ? { team: main.team.name } : { manager: manager || 'default' });
@@ -57,7 +57,7 @@ export function NewAssistantTopic({ room, manager, onCreate }: {
 
 export function useAssistantTopics(main: RoomInfo | null, manager?: string, archiveOnly = false) {
   const client = useQueryClient();
-  const { userId, homeserver, accessToken, syncGeneration } = useMatrixStore();
+  const { userId, homeserver, accessToken, syncGeneration } = useMatrixAccess();
   const meta = useRoomMetaStore((state) => state.meta);
   const [selection, set] = useState<Selection>();
   const [archiveScope, showArchive] = useState('');
@@ -115,8 +115,8 @@ export function useAssistantTopics(main: RoomInfo | null, manager?: string, arch
     showArchive('');
   };
   const valid = () =>
-    useMatrixStore.getState().syncGeneration === syncGeneration &&
-    useMatrixStore.getState().userId === userId;
+    getMatrixAccess().syncGeneration === syncGeneration &&
+    getMatrixAccess().userId === userId;
   async function permanentlyDelete(t: Topic) {
     if (!main || saving || !t.archivedAt || !window.confirm(
       `永久删除「${t.title}」？将删除 Matrix 房间、聊天记录和助手会话数据，无法恢复。`,
@@ -356,7 +356,7 @@ function TopicDraft({
   create: (_message: string) => Promise<Topic>;
   done: (_topic: Topic) => void;
 }) {
-  const { homeserver, accessToken } = useMatrixStore();
+  const { homeserver, accessToken } = useMatrixAccess();
   const [text, change] = useState('');
   const [files, attach] = useState<DraftAttachment[]>([]);
   const counter = useRef(0),

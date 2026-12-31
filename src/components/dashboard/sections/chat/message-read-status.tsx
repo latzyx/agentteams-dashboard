@@ -4,7 +4,7 @@ import { createContext, useContext, useRef, useState, type PointerEvent } from '
 import { useQuery } from '@tanstack/react-query';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { matrixApi, type MatrixEvent } from '@/lib/matrix-api';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { useMatrixAccess } from '@/lib/matrix-access';
 import { useMatrixReadReceipts, type DisplayMessage } from '@/hooks/use-matrix';
 import { messageReadMembers, messageReadStatusKey, READ_AUDIENCE_KEY, SESSION_RECEIPT_TYPE } from '@/lib/message-read-status';
 import { useHumanMatrixIds, useRuntimeMap } from './runtime-map-context';
@@ -17,7 +17,7 @@ export function MessageReadStatus({ message }: { message: DisplayMessage }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
   const roomId = useContext(MessageReadRoomContext);
-  const { homeserver, accessToken, userId, isLoggedIn } = useMatrixStore();
+  const { homeserver, accessToken, userId, connected } = useMatrixAccess();
   const positions = useMatrixReadReceipts(roomId);
   const humanUserIds = useHumanMatrixIds();
   const runtimeMap = useRuntimeMap();
@@ -26,7 +26,7 @@ export function MessageReadStatus({ message }: { message: DisplayMessage }) {
   const key = messageReadStatusKey(homeserver, userId, roomId, eventId);
   const { data = [] } = useQuery({
     queryKey: key,
-    enabled: isLoggedIn && !!roomId && !!eventId,
+    enabled: connected && !!roomId && !!eventId,
     staleTime: 60_000,
     queryFn: async () => {
       const events: MatrixEvent[] = [];

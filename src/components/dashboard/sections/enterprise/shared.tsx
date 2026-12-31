@@ -40,7 +40,8 @@ export const date = (value?: string) =>
   value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未同步';
 export const endpointURL = (name: string) =>
   window.location.origin +
-  '/api/v1/enterprise/endpoints/' +
+  (process.env.NEXT_PUBLIC_BASE_PATH || '') +
+  '/api/agentteams/enterprise/endpoints/' +
   encodeURIComponent(name) +
   '/v1/chat/completions';
 export const row = 'flex flex-wrap items-center gap-2';
@@ -67,15 +68,18 @@ export async function api<T = void>(
   return res.status === 204 ? (undefined as T) : res.json();
 }
 
-export function useData<T>(path: string, enabled = true) {
+export function useData<T>(path: string, enabled = true, staleTime = 10_000) {
   const user = useAgentTeamsStore((s) => s.sessionUser);
   return useQuery({
     queryKey: ['agentteams-enterprise', user, path],
     queryFn: ({ signal }) => api<T>(path, 'GET', undefined, signal),
     enabled,
     retry: false,
-    staleTime: 0,
-    gcTime: 0,
+    // Short freshness window matching QueryProvider's 10s default: avoids
+    // re-fetching organization/list pages on every remount while explicit
+    // "刷新" invalidates the whole enterprise query family.
+    staleTime,
+    gcTime: 60_000,
     refetchOnWindowFocus: false,
   });
 }

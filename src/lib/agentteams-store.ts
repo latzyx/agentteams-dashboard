@@ -42,6 +42,8 @@ interface AgentTeamsState {
   taskBoardVisible: boolean;
   enterpriseEnabled: boolean;
   wecomEnabled: boolean;
+  /** Session auth shape reported by /api/auth/session (wecom/matrix/higress/controller-token/stateless). */
+  sessionMode: string | null;
 
   /**
    * 经典导航开关（PRD §5.4）：开启后侧栏回退到 v1.x 的 13 项三组平铺，
@@ -75,8 +77,9 @@ interface AgentTeamsState {
   setReconnectInterval: (_ms: number) => void;
   setTaskBoardVisible: (_val: boolean) => void;
   setClassicNavigation: (_val: boolean) => void;
-  setUserLevel: (_val: number) => void;
+  setUserLevel: (_level: number) => void;
   setSessionUser: (_val: string | null) => void;
+  setSessionMode: (_val: string | null) => void;
   addConnectionAttempt: (_attempt: ConnectionAttempt) => void;
 }
 
@@ -107,6 +110,7 @@ export const useAgentTeamsStore = create<AgentTeamsState>()(
       taskBoardVisible: true,
       enterpriseEnabled: false,
       wecomEnabled: false,
+      sessionMode: null,
       classicNavigation: false,
       userLevel: 3,
       sessionUser: null,
@@ -198,6 +202,10 @@ export const useAgentTeamsStore = create<AgentTeamsState>()(
 
       setSessionUser: (val: string | null) => {
         set({ sessionUser: val });
+      },
+
+      setSessionMode: (val: string | null) => {
+        set({ sessionMode: val });
       },
 
       addConnectionAttempt: (attempt: ConnectionAttempt) => {

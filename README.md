@@ -69,6 +69,10 @@ Runtime messages are parsed from A2UI markers, AgentScope runtime `Message` repr
 
 The Dashboard does not implement or claim end-to-end encryption: chat content passes through the server-side proxy in plaintext, and encrypted rooms render as empty. Which layer can read what, and what operators must confirm for their deployment, is documented in [docs/trust-boundary.md](docs/trust-boundary.md).
 
+## Enterprise edition
+
+The enterprise workspace (organization sync, WeCom SSO, endpoint releases, and cloud hosting) works at both the root path and `/dashboard`. Login, external endpoint invocation and enterprise APIs are served through Dashboard same-origin proxy routes, so no manual `/api/v1` gateway route is required. See [docs/enterprise-dashboard.md](docs/enterprise-dashboard.md) for configuration, middleware behavior and known limitations.
+
 ## 🎨 Theming
 
 The Dashboard ships three built-in themes (light, dark, high-contrast), follows the system preference, and persists the choice across reloads. A theme editor in *Settings → Appearance* exposes 30+ visual parameters (colors, radius, font size) with live preview and JSON import/export. Operators can roll out an enterprise theme via `theme.config.json` or environment variables. See [docs/theme-customization.md](docs/theme-customization.md) (English) and [docs/theme-customization.zh-CN.md](docs/theme-customization.zh-CN.md) (中文).

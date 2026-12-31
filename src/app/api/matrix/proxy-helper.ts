@@ -31,6 +31,14 @@ export function getMatrixHomeserver(request: NextRequest): string {
   return url;
 }
 
+export function isWecomMatrixRequest(request: NextRequest): boolean {
+  try {
+    return wecomMatrix(request) !== null;
+  } catch {
+    return true;
+  }
+}
+
 export function getAccessToken(request: NextRequest): string {
   const wecom = wecomMatrix(request);
   if (wecom) return wecom.token;
@@ -63,7 +71,7 @@ export async function proxyToMatrix(
   try {
     // 逐地址覆盖凭据（公网网关 Basic / API key 门）：命中该地址已存凭据时
     // 整体替换 Authorization（插件 headers_with_auth 语义）。凭据只进请求头。
-    const perAddressAuth = wecomMatrix(request) ? undefined : backendAuthHeader('matrix', homeserver).Authorization;
+    const perAddressAuth = isWecomMatrixRequest(request) ? undefined : backendAuthHeader('matrix', homeserver).Authorization;
     const fetchOptions: RequestInit = {
       method,
       signal: controller.signal,

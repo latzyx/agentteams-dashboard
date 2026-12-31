@@ -11,7 +11,7 @@
  */
 
 import { apiUrl } from './api-base';
-import { useMatrixStore } from './matrix-store';
+import { getMatrixAccess } from './matrix-access';
 
 export interface MatrixAuth {
   homeserver: string;
@@ -20,13 +20,18 @@ export interface MatrixAuth {
 
 /** Snapshot of the current Matrix credentials (empty strings when logged out). */
 export function currentMatrixAuth(): MatrixAuth {
-  const { homeserver, accessToken } = useMatrixStore.getState();
+  const { homeserver, accessToken } = getMatrixAccess();
   return { homeserver, accessToken };
 }
 
-/** Append the homeserver query parameter expected by the Matrix BFF. */
+/**
+ * Append the homeserver query parameter expected by the Matrix BFF. WeCom
+ * sessions carry no homeserver: their route is resolved server-side from the
+ * Dashboard session cookie.
+ */
 export function matrixProxyUrl(path: string, homeserver: string): string {
   const base = apiUrl(path);
+  if (!homeserver) return base;
   const separator = base.includes('?') ? '&' : '?';
   return `${base}${separator}homeserver=${encodeURIComponent(homeserver)}`;
 }
@@ -41,12 +46,14 @@ export async function matrixProxyFetch(
   path: string,
   init: RequestInit = {},
 ): Promise<Response> {
-  const { homeserver, accessToken } = currentMatrixAuth();
-  if (!homeserver) throw new Error('Matrix homeserver is not configured');
-  if (!accessToken) throw new Error('Matrix access token is not available');
+  const access = getMatrixAccess();
+  if (!access.isWecom && (!access.homeserver || !access.accessToken)) {
+    throw new Error('Matrix homeserver is not configured');
+  }
+  const { homeserver, accessToken } = access;
 
   const headers = new Headers(init.headers);
-  headers.set('Authorization', `Bearer ${accessToken}`);
+  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
   // Only JSON string bodies get a default content type; FormData must keep
   // the browser-generated multipart boundary.
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {

@@ -34,7 +34,37 @@ const MAX_SESSIONS = 1000;
 export type ControllerCredential =
   | { kind: 'sa' } // Legacy external Console-only deployments
   | { kind: 'controller-token'; token: string } // Explicit operational token login
-  | { kind: 'matrix'; token: string; wecomUserId?: string }; // Scoped Human, including WeCom SSO
+  | { kind: 'matrix'; token: string; wecomUserId?: string } // Scoped Human (legacy WeCom shape accepted)
+  | { kind: 'wecom'; token: string; matrixUserId: string }; // Explicit WeCom SSO session
+
+/** True for WeCom enterprise SSO sessions (new explicit kind and legacy shape). */
+export function isWecomCredential(credential: ControllerCredential | null | undefined): boolean {
+  return (
+    credential?.kind === 'wecom' ||
+    (credential?.kind === 'matrix' && typeof credential.wecomUserId === 'string' && credential.wecomUserId.length > 0)
+  );
+}
+
+/** Matrix user id of a WeCom session, or null for other credential kinds. */
+export function wecomMatrixUserId(credential: ControllerCredential | null | undefined): string | null {
+  if (credential?.kind === 'wecom') return credential.matrixUserId;
+  if (credential?.kind === 'matrix' && credential.wecomUserId) return credential.wecomUserId;
+  return null;
+}
+
+/** Server-side enterprise bearer token, or null for non-WeCom sessions. */
+export function wecomCredentialToken(credential: ControllerCredential | null | undefined): string | null {
+  if (credential?.kind === 'wecom') return credential.token;
+  if (credential?.kind === 'matrix' && credential.wecomUserId) return credential.token;
+  return null;
+}
+
+function normalizeCredential(credential: ControllerCredential): ControllerCredential {
+  if (credential.kind === 'matrix' && credential.wecomUserId) {
+    return { kind: 'wecom', token: credential.token, matrixUserId: credential.wecomUserId };
+  }
+  return credential;
+}
 
 export interface DashboardSession {
   sid: string;
@@ -212,7 +242,7 @@ export function createSession(input: CreateSessionInput): { sessionId: string; c
     level: mapCrLevelToDashLevel(input.crLevel),
     crLevel: input.crLevel,
     teams: input.teams ?? [],
-    credential: input.credential,
+    credential: normalizeCredential(input.credential),
     ...(input.consoleCookie ? { consoleCookie: input.consoleCookie } : {}),
     createdAt: Date.now(),
   };

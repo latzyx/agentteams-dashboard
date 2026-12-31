@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import { useMatrixStore } from '@/lib/matrix-store';
+import { useMatrixAccess } from '@/lib/matrix-access';
 import { useInfrastructure } from '@/hooks/use-agentteams-infrastructure';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
@@ -10,7 +11,7 @@ export function ConnectionStatus({ isConnected, versionString, mode }: { isConne
   const [open, setOpen] = useState(false);
   const latency = useAgentTeamsStore((s) => s.connectionLatency);
   const error = useAgentTeamsStore((s) => s.connectionError);
-  const matrixLoggedIn = useMatrixStore((s) => s.isLoggedIn);
+  const matrixLoggedIn = useMatrixAccess().isLoggedIn;
   const matrixSyncing = useMatrixStore((s) => s.isSyncing);
   const { data, isError, isFetching } = useInfrastructure({ enabled: open });
   const rows: [string, boolean | undefined][] = [

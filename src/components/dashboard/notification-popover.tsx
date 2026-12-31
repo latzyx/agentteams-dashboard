@@ -10,7 +10,7 @@ import { useSectionStore } from '@/lib/section-store';
 import { usePendingTally } from '@/hooks/use-pending-tally';
 import { MyWorkbenchSection } from './sections/my-workbench-section';
 import { useNotificationStore } from '@/lib/notification-store';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { useMatrixAccess } from '@/lib/matrix-access';
 import { hasNotificationTarget, openNotificationTarget } from '@/lib/notification-nav';
 import { formatDistanceToNow } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
@@ -32,7 +32,7 @@ const typeColors: Record<string, string> = {
 export function NotificationPopover() {
   const { notifications: allNotifications, markAsRead, markAllRead, clearAll } =
     useNotificationStore();
-  const userId = useMatrixStore(state => state.userId);
+  const userId = useMatrixAccess().userId;
   const notifications = allNotifications.filter(n => !n.recipientId || n.recipientId === userId);
   const count = notifications.filter(n => !n.read).length;
   // 跳完要把气泡关掉，所以 open 由本组件持有（原来是非受控，关不掉）。

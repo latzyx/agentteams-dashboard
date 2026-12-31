@@ -9,7 +9,11 @@
 // Controller A2).
 import { NextRequest, NextResponse } from 'next/server';
 import { validateHigressCookieString, validateHigressSession } from '@/lib/api-auth';
-import { getSessionFromRequest } from '@/lib/dashboard-session';
+import {
+  getSessionFromRequest,
+  isWecomCredential,
+  wecomMatrixUserId,
+} from '@/lib/dashboard-session';
 import { isStatelessAuthMode } from '@/lib/static-mode';
 import { resolveStaticIdentity } from '@/lib/static-identity';
 import { getControllerUrl } from '../../agentteams/proxy-helper';
@@ -51,7 +55,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ authenticated: false }, { status: 200 });
   }
 
-  if (session.credential.kind === 'matrix') {
+  if (session.credential.kind === 'matrix' || session.credential.kind === 'wecom') {
     try {
       const response = await fetch(`${getControllerUrl(request)}/api/v1/me`, {
         headers: { Authorization: `Bearer ${session.credential.token}` },
@@ -69,7 +73,15 @@ export async function GET(request: NextRequest) {
       session.crLevel = human.permissionLevel;
       session.teams = human.accessibleTeams ?? [];
       session.user = human.name;
-      return NextResponse.json({ authenticated: true, username: session.user, level: session.level, mode: 'matrix', higressSession: false, wecomUserId: session.credential.wecomUserId });
+      const wecom = isWecomCredential(session.credential);
+      return NextResponse.json({
+        authenticated: true,
+        username: session.user,
+        level: session.level,
+        mode: wecom ? 'wecom' : 'matrix',
+        higressSession: false,
+        ...(wecom ? { wecomUserId: wecomMatrixUserId(session.credential) } : {}),
+      });
     } catch {
       return NextResponse.json({ error: 'Controller identity lookup failed' }, { status: 503 });
     }

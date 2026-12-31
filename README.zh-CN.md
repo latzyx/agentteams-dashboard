@@ -68,6 +68,10 @@ AgentTeams Dashboard 是 [AgentTeams](https://github.com/agentscope-ai/AgentTeam
 
 本控制台不实现也不承诺端到端加密：聊天正文经服务端代理明文转发，开启加密的房间在这里会显示为没有新消息。哪几跳是明文、凭据在谁手里、运营者需要确认什么，见 [docs/trust-boundary.md](docs/trust-boundary.md)。
 
+## 企业版
+
+企业版工作区（组织架构同步、企业微信 SSO、Endpoint 发布与云托管等）同时支持根路径和 `/dashboard` 部署；登录、外部 Endpoint 调用与企业 API 均通过 Dashboard 同源代理路由承载，不强制在网关额外注册 `/api/v1`。配置项、中间件缓存策略与已知限制见 [docs/enterprise-dashboard.md](docs/enterprise-dashboard.md)。
+
 ## 🎨 主题自定义
 
 Dashboard 内置三套主题（亮色、暗色、高对比度），支持跟随系统偏好，并在刷新后保留选择。「设置 → 外观」中的主题编辑器提供 30+ 项视觉参数（颜色、圆角、字号、间距、字体风格）实时预览，并支持 JSON 导入/导出。运维可通过 `theme.config.json` 或环境变量下发企业主题。详见 [docs/theme-customization.zh-CN.md](docs/theme-customization.zh-CN.md)（中文）与 [docs/theme-customization.md](docs/theme-customization.md)（英文）。

@@ -8,7 +8,7 @@ import { useChatRoomAccess } from '@/hooks/use-chat-room-access';
 import type { ManagerResponse, TeamResponse } from '@/lib/agentteams-api';
 import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import { matrixApi, type MatrixRoomStateEvent } from '@/lib/matrix-api';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { getMatrixAccess, useMatrixAccess } from '@/lib/matrix-access';
 import { useSectionStore } from '@/lib/section-store';
 import { openChatRoom } from '@/lib/open-chat-room';
 import styles from './workspace-home.module.css';
@@ -27,14 +27,14 @@ function messagePower(state: MatrixRoomStateEvent[], userId: string): boolean {
 
 export function useHomeAssistant(managers: ManagerResponse[] | undefined, teams: TeamResponse[] | undefined) {
   const userLevel = useAgentTeamsStore(state => state.userLevel);
-  const { homeserver, userId, accessToken, isLoggedIn, syncGeneration } = useMatrixStore();
+  const { homeserver, userId, accessToken, isLoggedIn, syncGeneration, connected } = useMatrixAccess();
   const access = useChatRoomAccess();
   const platformManagers = managers?.filter(manager => !teams?.some(team => team.leaderName === manager.name));
   const preferred = platformManagers?.find(manager => manager.name === 'default');
   const eligible = (teams ? platformManagers ?? [] : []).filter(manager => manager.roomID && access.joinedRooms?.includes(manager.roomID));
   // Never substitute a team Leader or an arbitrary second Manager.
   const manager = preferred ?? (eligible.length === 1 ? eligible[0] : undefined);
-  const roomId = userLevel >= 3 && isLoggedIn && userId && homeserver && accessToken
+  const roomId = userLevel >= 3 && isLoggedIn && userId && connected
     && access.state === 'joined' && manager?.roomID && access.joinedRooms?.includes(manager.roomID)
     ? manager.roomID : undefined;
   const permission = useQuery({
@@ -93,9 +93,9 @@ export function HomeAssistantComposer({ assistant, children }: { assistant: Assi
   const { roomId, managerUserId, homeserver, userId, syncGeneration } = assistant;
 
   const currentAccount = () => {
-    const session = useMatrixStore.getState();
-    return session.isLoggedIn && session.homeserver === homeserver && session.userId === userId
-      && session.syncGeneration === syncGeneration && !!session.accessToken;
+    const session = getMatrixAccess();
+    return session.isLoggedIn && session.connected && session.homeserver === homeserver && session.userId === userId
+      && session.syncGeneration === syncGeneration;
   };
 
   async function send() {
@@ -105,7 +105,7 @@ export function HomeAssistantComposer({ assistant, children }: { assistant: Assi
     setSending(true);
     setError(false);
     try {
-      const { accessToken } = useMatrixStore.getState();
+      const { accessToken } = getMatrixAccess();
       const receipt = await matrixApi.sendMessage(homeserver, accessToken, roomId, body, {
         trackReadStatus: true,
         agentUserIds: managerUserId ? [managerUserId] : [],

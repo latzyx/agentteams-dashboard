@@ -30,7 +30,9 @@ export function personalSource(file: File) { return sources.get(file); }
 
 async function transfer(token: string, query: URLSearchParams, body?: BodyInit, signal?: AbortSignal) {
   const res = await fetch(apiUrl('/api/matrix/room-file') + '?' + query, {
-    method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token }, body, signal, cache: 'no-store',
+    method: body ? 'POST' : 'GET',
+    headers: token ? { Authorization: 'Bearer ' + token } : {},
+    body, signal, cache: 'no-store',
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));

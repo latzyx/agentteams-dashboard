@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { FolderPlus, Check, ChevronRight, Loader2, Users } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAgentTeamsStore } from '@/lib/agentteams-store';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { useMatrixAccess } from '@/lib/matrix-access';
 import { agentteamsApi } from '@/lib/agentteams-api';
 import { humanFilesApi } from '@/lib/human-files-api';
 import { mxcToDownloadUrl } from '@/lib/matrix-media';
@@ -52,7 +52,7 @@ export function SaveToHumanFiles({ filename, mediaUrl, homeserver, iconsOnly, st
   const queryClient = useQueryClient();
   const sessionUser = useAgentTeamsStore(state => state.sessionUser);
   const userLevel = useAgentTeamsStore(state => state.userLevel);
-  const { userId, accessToken } = useMatrixStore();
+  const { userId, accessToken } = useMatrixAccess();
   const [saving, setSaving] = useState(false);
   const [savedPath, setSavedPath] = useState('');
   const [error, setError] = useState('');
@@ -101,7 +101,7 @@ export function SaveToHumanFiles({ filename, mediaUrl, homeserver, iconsOnly, st
 
 function SaveToTeamFiles({ filename, mediaUrl, homeserver, iconsOnly, chooseTeam, destination = CHAT_ATTACHMENT_DIRECTORY }: SaveFileProps & { chooseTeam?: boolean }) {
   const { teams, preferredTeam } = useContext(AttachmentTeamsContext);
-  const { userId, accessToken } = useMatrixStore();
+  const { userId, accessToken } = useMatrixAccess();
   const upload = useUploadCollaborationFile();
   const [open, setOpen] = useState(false);
   const [confirmTeam, setConfirmTeam] = useState('');

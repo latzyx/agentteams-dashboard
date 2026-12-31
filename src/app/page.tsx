@@ -9,6 +9,7 @@ import { SetupWizard } from '@/components/setup/setup-wizard';
 import { QueryProvider } from '@/lib/query-provider';
 import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import { useMatrixStore } from '@/lib/matrix-store';
+import { useWecomSession } from '@/lib/wecom-session';
 import { SearchProvider } from '@/lib/search-context';
 import { apiUrl } from '@/lib/api-base';
 import { ThemeProvider } from '@/components/theme/theme-provider';
@@ -36,11 +37,17 @@ type PreSetupState = { status: 'loading' } | { status: 'required' } | { status: 
 
 export default function Home() {
   useEffect(() => {
-    if (process.env.NEXT_PUBLIC_BASE_PATH !== '/dashboard') return;
+    // Probe the enterprise extension regardless of deployment basePath: root
+    // deployments (NEXT_PUBLIC_BASE_PATH unset) support it just like /dashboard.
     const abort = new AbortController();
     fetch(apiUrl('/api/auth/enterprise'), { signal: abort.signal, cache: 'no-store' })
-      .then(res => res.json())
-      .then(data => useAgentTeamsStore.setState({ enterpriseEnabled: data.enabled === true, wecomEnabled: data.wecom === true }))
+      .then((res) => res.json())
+      .then((data) =>
+        useAgentTeamsStore.setState({
+          enterpriseEnabled: data.enabled === true,
+          wecomEnabled: data.wecom === true,
+        }),
+      )
       .catch(() => {});
     return () => abort.abort();
   }, []);
@@ -87,6 +94,7 @@ export default function Home() {
               if (cancelled) return;
               if (data.authenticated) {
                 useAgentTeamsStore.getState().setUserLevel(data.level ?? 1);
+                useAgentTeamsStore.getState().setSessionMode(data.mode ?? 'stateless');
                 if (data.username) {
                   useAgentTeamsStore.getState().setSessionUser(data.username);
                 }
@@ -125,6 +133,8 @@ export default function Home() {
           .then((data) => {
             if (cancelled) return;
             if (!data.authenticated) {
+              useWecomSession.getState().clear();
+              useAgentTeamsStore.getState().setSessionMode(null);
               setAuth({ status: 'unauthenticated' });
               const params = new URLSearchParams(window.location.search);
               // F1e: ?setup=1 forces the pre-login backend setup page from the
@@ -153,13 +163,23 @@ export default function Home() {
               return;
             }
             setAuth({ status: 'authenticated', username: data.username });
+            useAgentTeamsStore.getState().setSessionMode(data.mode ?? null);
             const matrix = useMatrixStore.getState();
-            if (data.wecomUserId) {
-              if (matrix.accessToken !== 'dashboard-wecom' || matrix.userId !== data.wecomUserId) {
+            if (data.mode === 'wecom' || data.wecomUserId) {
+              // Explicit WeCom marker in its own store; never write a fake
+              // homeserver/token into the Matrix store. Clear any legacy
+              // sentinel or unrelated Matrix credentials from an older build.
+              useWecomSession.getState().setSession(data.wecomUserId ?? data.username ?? '');
+              if (matrix.isLoggedIn || matrix.accessToken || matrix.homeserver) matrix.logout();
+            } else {
+              useWecomSession.getState().clear();
+              if (
+                matrix.accessToken === 'dashboard-wecom' ||
+                matrix.homeserver === 'https://wecom.invalid'
+              ) {
                 matrix.logout();
-                matrix.setMatrixAuth({ accessToken: 'dashboard-wecom', homeserver: 'https://wecom.invalid', userId: data.wecomUserId, deviceId: '' });
               }
-            } else if (matrix.accessToken === 'dashboard-wecom') matrix.logout();
+            }
             // M19: publish the dashboard level for the UI level gate (nav items).
             // Falls back to 3 (full nav) when the session endpoint predates the
             // level field or in AUTH_DISABLED dev setups.

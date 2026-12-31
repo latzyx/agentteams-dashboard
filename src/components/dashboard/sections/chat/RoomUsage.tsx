@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { ChartNoAxesColumnIncreasing, Clock3 } from 'lucide-react';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { useMatrixAccess } from '@/lib/matrix-access';
 import { apiUrl } from '@/lib/api-base';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
@@ -50,10 +50,10 @@ const cutoff = new Intl.DateTimeFormat('zh-CN', {
 });
 
 export function RoomUsage({ room }: { room?: string }) {
-  const { accessToken, userId, homeserver, syncGeneration } = useMatrixStore();
+  const { accessToken, userId, homeserver, syncGeneration, hasSession: connected } = useMatrixAccess();
   const { data, refetch, failureCount, isError, isFetching } = useQuery<Usage | null>({
     queryKey: ['room-usage', homeserver, userId, syncGeneration, room],
-    enabled: query => !!room && !!userId && !!accessToken
+    enabled: query => !!room && !!userId && connected
       && query.state.status !== 'error' && query.state.data !== null,
     staleTime: 10_000,
     refetchOnMount: 'always',
@@ -66,7 +66,7 @@ export function RoomUsage({ room }: { room?: string }) {
     gcTime: 0,
     queryFn: async ({ signal }): Promise<Usage | null> => {
       const r = await fetch(apiUrl('/api/agentteams/chat/usage?' + new URLSearchParams({ room_id: room! })), {
-        signal, headers: { Authorization: 'Bearer ' + accessToken }, cache: 'no-store',
+        signal, headers: accessToken ? { Authorization: 'Bearer ' + accessToken } : {}, cache: 'no-store',
       });
       if (r.status === 401 || r.status === 403) return null;
       if (!r.ok) throw new Error('用量刷新失败');
@@ -76,7 +76,7 @@ export function RoomUsage({ room }: { room?: string }) {
       return u;
     },
   });
-  if (!accessToken || !data) return null;
+  if (!connected || !data) return null;
   const total = data.input + data.output;
   // Use the last reported usage event, even when a later poll succeeds.
   const reported = new Date(data.updated * 1000);

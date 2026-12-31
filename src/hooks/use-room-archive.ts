@@ -3,19 +3,19 @@ import { queryOptions, useMutation, useQueries, useQuery, useQueryClient } from 
 import { MatrixRequestError, matrixApi, type ArchivedRoomFilters } from '@/lib/matrix-api';
 import { apiUrl, requestJson } from '@/lib/api-base';
 import { historyKey, roomHistory } from '@/lib/matrix-history';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { useMatrixAccess } from '@/lib/matrix-access';
 
-type RoomArchiveSession = Pick<ReturnType<typeof useMatrixStore.getState>, 'homeserver' | 'accessToken' | 'userId' | 'isLoggedIn' | 'syncGeneration'>;
+type RoomArchiveSession = Pick<ReturnType<typeof useMatrixAccess>, 'homeserver' | 'accessToken' | 'userId' | 'isLoggedIn' | 'connected' | 'syncGeneration'>;
 
 function isDeletedRoom(error: unknown) {
   return error instanceof MatrixRequestError && error.status === 404 && error.errcode === 'M_NOT_FOUND';
 }
 
-function roomArchiveQuery({ homeserver, accessToken, userId, isLoggedIn, syncGeneration }: RoomArchiveSession, roomId: string) {
+function roomArchiveQuery({ homeserver, accessToken, userId, connected, syncGeneration }: RoomArchiveSession, roomId: string) {
   return queryOptions({
     queryKey: ['task-room-archive', homeserver, userId, syncGeneration, roomId],
     queryFn: () => matrixApi.getRoomArchiveStatus(homeserver, accessToken, roomId),
-    enabled: isLoggedIn && !!homeserver && !!accessToken && !!userId,
+    enabled: connected && !!userId,
     staleTime: 15000,
     refetchInterval: query => isDeletedRoom(query.state.error) ? false : 30000,
     retry: false,
@@ -24,12 +24,12 @@ function roomArchiveQuery({ homeserver, accessToken, userId, isLoggedIn, syncGen
 }
 
 export function useRoomArchiveStatus(roomId: string) {
-  const session = useMatrixStore();
+  const session = useMatrixAccess();
   return useQuery(roomArchiveQuery(session, roomId));
 }
 
 export function useHiddenTaskRoomIds(roomIds: string[]) {
-  const session = useMatrixStore();
+  const session = useMatrixAccess();
   const results = useQueries({ queries: roomIds.map(roomId => roomArchiveQuery(session, roomId)) });
   return new Set(roomIds.filter((_, index) => {
     const { data, error } = results[index];
@@ -38,11 +38,11 @@ export function useHiddenTaskRoomIds(roomIds: string[]) {
 }
 
 export function useArchivedRooms(filters: ArchivedRoomFilters = {}, enabled = true) {
-  const { homeserver, accessToken, userId, isLoggedIn, syncGeneration } = useMatrixStore();
+  const { homeserver, accessToken, userId, connected, syncGeneration } = useMatrixAccess();
   return useQuery({
     queryKey: ['archived-rooms', homeserver, userId, syncGeneration, filters],
     queryFn: () => matrixApi.getArchivedRooms(homeserver, accessToken, filters),
-    enabled: enabled && isLoggedIn && !!homeserver && !!accessToken && !!userId,
+    enabled: enabled && connected && !!userId,
     staleTime: 15000,
     refetchInterval: 30000,
     retry: false,
@@ -51,7 +51,7 @@ export function useArchivedRooms(filters: ArchivedRoomFilters = {}, enabled = tr
 }
 
 export function useSetRoomArchived() {
-  const { homeserver, accessToken } = useMatrixStore();
+  const { homeserver, accessToken } = useMatrixAccess();
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ roomId, archived }: { roomId: string; archived: boolean }) => matrixApi.setRoomArchived(homeserver, accessToken, roomId, archived),
@@ -68,7 +68,7 @@ export function useSetRoomArchived() {
 }
 
 export function useDeleteArchivedRoom() {
-  const session = useMatrixStore();
+  const session = useMatrixAccess();
   const { homeserver, accessToken } = session;
   const client = useQueryClient();
   return useMutation({
@@ -88,7 +88,7 @@ export function useDeleteArchivedRoom() {
 
 type RecordTask = { task_kind?: string; legacy_status?: string; task_id: string; main_task_id: string; team_id: string; title: string; room_id?: string; can_archive?: boolean; can_delete?: boolean };
 export function useArchivedTaskRecords(enabled: boolean) {
-  const user = useMatrixStore(state => state.userId);
+  const user = useMatrixAccess().userId;
   return useQuery({
     queryKey: ['agentteams-task-index', 'archived', user],
     enabled,

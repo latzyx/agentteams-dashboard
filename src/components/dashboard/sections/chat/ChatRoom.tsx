@@ -36,7 +36,7 @@ import { RoomTaskDetailsLink } from './components/RoomTaskDetailsLink';
 import { DragDropOverlay } from './components/DragDropOverlay';
 import { historyKey, splitRunCursor } from '@/lib/matrix-history';
 import { useRoomHistory } from '@/hooks/use-room-history';
-import { useMatrixStore } from '@/lib/matrix-store';
+import { getMatrixAccess, useMatrixAccess } from '@/lib/matrix-access';
 import { useSectionStore } from '@/lib/section-store';
 import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import {
@@ -280,8 +280,8 @@ export function ChatRoom({
   const handleOpenAgentInfo = useCallback((name: string, sender: string) => setSelectedAgent({ name, sender }), []);
   const chatLayoutRef = useRef<HTMLDivElement>(null);
 
-  const session = useMatrixStore();
-  const { userId, isLoggedIn, homeserver, accessToken } = session;
+  const session = useMatrixAccess();
+  const { userId, isLoggedIn, homeserver, accessToken, connected } = session;
   const queueKey = chatQueueKey({ homeserver, userId, roomId });
   const queue = useChatMessageQueue(state => state.queues[queueKey]);
   const [attachmentDraft, setAttachmentDraft] = useState<{ scope: string; files: DraftAttachment[] }>();
@@ -541,9 +541,9 @@ export function ChatRoom({
     [review, tracking, reviewWorkers, allEvents, reviewTime]);
   // Stop targets come from the room itself. Keep the roster gate for routing
   // user text (steer) independent from stopping a specific advertised run.
-  const stopPeers = useMemo(() => canRedirect || !canSend || !isLoggedIn || !userId || membershipDenied || onSendMessage
+  const stopPeers = useMemo(() => canRedirect || !canSend || !connected || !isLoggedIn || !userId || membershipDenied || onSendMessage
     ? [] : roomMembers.map(member => member.userId).filter(id => id && id !== userId),
-  [canRedirect, canSend, isLoggedIn, userId, membershipDenied, onSendMessage, roomMembers]);
+  [canRedirect, canSend, connected, isLoggedIn, userId, membershipDenied, onSendMessage, roomMembers]);
   const missingRuns = useMemo(() => {
     const runs = new Map<string, string>();
     if (!allEvents.length) return [];
@@ -638,7 +638,7 @@ export function ChatRoom({
     if (relation?.rel_type !== 'm.thread') sendReceiptMutation.mutate(position);
     setReadMarkerMutation.mutate(position, {
       onSuccess: () => {
-        if (useMatrixStore.getState().userId !== userId) return;
+        if (getMatrixAccess().userId !== userId) return;
         const meta = useRoomMetaStore.getState();
         meta.setRoomMeta(roomId, { lastMentionTs: event.origin_server_ts, mentionReadTs: event.origin_server_ts });
         const current = useRoomMetaStore.getState().meta[roomId];
@@ -672,7 +672,7 @@ export function ChatRoom({
     sendReceiptMutation.mutate({ roomId, eventId: receiptTarget });
     setReadMarkerMutation.mutate({ roomId, eventId: latest }, {
       onSuccess: () => {
-        if (!before?.unreadHighlightCount || useMatrixStore.getState().userId !== userId) return;
+        if (!before?.unreadHighlightCount || getMatrixAccess().userId !== userId) return;
         const store = useRoomMetaStore.getState();
         const current = store.meta[roomId];
         if (current && current.lastMessageTs === before.lastMessageTs && current.lastMentionTs === before.lastMentionTs) {
@@ -1491,7 +1491,7 @@ export function ChatRoom({
                 && !m.rawContent['m.relates_to'] && m.content?.trim())
               .slice(-2).map(m => Array.from(m.content).slice(0, 80).join(''))}
             aboveInput={!review && taskRoom && !membershipDenied && <RoomTaskDetailsLink persistOnly roomId={roomId} taskId={taskId} roomTaskData={roomTaskData} />}
-            contextUsage={!review && isLoggedIn && !membershipDenied && userId && accessToken && contextAgents.length > 0 && (
+            contextUsage={!review && connected && isLoggedIn && !membershipDenied && userId && contextAgents.length > 0 && (
               <ContextUsage key={queueKey} room={roomId} user={userId} token={accessToken}
                 agents={contextAgents} group={!directAssistantId} />
             )}

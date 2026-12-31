@@ -1,7 +1,7 @@
 import { resourceBearer } from '@/lib/mobile-resources';
 // Shared proxy helper for AgentTeams API routes
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/dashboard-session';
+import { getSessionFromRequest, isWecomCredential } from '@/lib/dashboard-session';
 import { backendAuthHeader, markWorking, orderedCandidates, pickBackendUrl } from '@/lib/backend-config';
 import { appendAuditEvent } from '@/lib/audit-log';
 import { readServerIdentity } from '@/lib/server-auth';
@@ -78,7 +78,7 @@ export function getControllerOverride(request: NextRequest): string | null {
   const url = request.nextUrl.searchParams.get('controllerUrl');
   if (!url) return null;
   const session = getSessionFromRequest(request);
-  if (session && (session.level < 3 || (session.credential?.kind === 'matrix' && session.credential.wecomUserId))) return null;
+  if (session && (session.level < 3 || isWecomCredential(session.credential))) return null;
   try {
     const parsed = new URL(url);
     if (!['http:', 'https:'].includes(parsed.protocol)) return null;
@@ -254,7 +254,9 @@ export async function proxyToAgentTeams(
     }
   } else {
     const sessionToken =
-      session?.credential.kind === 'matrix' || session?.credential.kind === 'controller-token'
+      session?.credential.kind === 'matrix' ||
+      session?.credential.kind === 'controller-token' ||
+      session?.credential.kind === 'wecom'
         ? session.credential.token
         : undefined;
     const saToken = await getAuthToken();
@@ -346,7 +348,7 @@ export async function proxyToAgentTeams(
         // the caller's Authorization header through the Controller boundary.
         const perAddressAuth = backendAuthHeader('controller', target).Authorization;
         const sessionCredential = session?.credential.kind;
-        const userBound = isStatelessAuthMode() || (!session && !!resourceBearer(request)) || !!chatToken || sessionCredential === 'matrix' || sessionCredential === 'controller-token';
+        const userBound = isStatelessAuthMode() || (!session && !!resourceBearer(request)) || !!chatToken || sessionCredential === 'matrix' || sessionCredential === 'controller-token' || sessionCredential === 'wecom';
         // A saved backend credential must never replace an authenticated user's
         // token: Controller must authorize the actual caller on every request.
         if (perAddressAuth && !userBound) upstreamHeaders.set('authorization', perAddressAuth);
