@@ -18,7 +18,7 @@ export const workspaceMenus = [
   { id: 'my-teams', label: '团队', icon: Users, sections: ['my-teams'] },
   { id: 'models', label: '资产中心', icon: Library, sections: ['models', 'tools', 'tool-grants', 'skills', 'knowledge', 'releases', 'remote-agents', 'image-agents', 'hosting'] },
   { id: 'resources', label: '成员与团队', icon: Users, sections: ['resources', 'workers', 'humans', 'organization', 'teams'] },
-  { id: 'tracing', label: '观测与治理', icon: Activity, sections: ['plugin-route:monitor-panel/monitor', 'tracing', 'audit', 'user-sessions', 'inbound-auth'] },
+  { id: 'tracing', label: '观测与治理', icon: Activity, sections: ['plugin-route:monitor-panel/monitor', 'tracing', 'audit', 'user-sessions', 'inbound-auth', 'im'] },
 ];
 
 export function workspaceMenuFor(section: string) {

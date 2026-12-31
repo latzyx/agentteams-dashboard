@@ -80,6 +80,7 @@ export const navItems: NavItem[] = [
   { id: 'hosting', label: '托管与 VPC', icon: Cloud, area: 'console', group: 'resources', legacyGroup: 'resource', minLevel: 3, enterprise: true },
   { id: 'tool-grants', label: 'MCP 工具授权', icon: ShieldCheck, area: 'console', group: 'resources', legacyGroup: 'resource', minLevel: 3, enterprise: true },
   { id: 'inbound-auth', label: '入站鉴权', icon: Lock, area: 'console', group: 'governance', legacyGroup: 'resource', minLevel: 3, enterprise: true },
+  { id: 'im', label: 'IM 接入', icon: MessageSquare, area: 'console', group: 'governance', legacyGroup: 'resource', minLevel: 3, enterprise: true },
   { id: 'user-sessions', label: '会话与弹性', icon: KeyRound, area: 'console', group: 'governance', legacyGroup: 'runtime', minLevel: 3, enterprise: true },
   { id: 'services', label: '我的服务', icon: Workflow, area: 'workbench', group: 'task-center', legacyGroup: 'core', enterprise: true },
   // ── 工作台（一级主线） ──

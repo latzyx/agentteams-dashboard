@@ -8,7 +8,8 @@ import {
 import { isStatelessAuthMode } from './static-mode';
 import { getDefaultControllerUrl } from '@/app/api/agentteams/proxy-helper';
 
-export const enterpriseUrl = () => getDefaultControllerUrl().replace(/\/$/, '') + '/api/v1/enterprise';
+export const controllerApiUrl = () => getDefaultControllerUrl().replace(/\/$/, '') + '/api/v1';
+export const enterpriseUrl = () => controllerApiUrl() + '/enterprise';
 
 /**
  * Enterprise workspace availability.

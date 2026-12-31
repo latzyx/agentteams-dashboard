@@ -13,7 +13,7 @@ describe('Navigation with groups (Workbench IA)', () => {
     const ids = navItems.map((item) => item.id);
     expect(ids).toEqual([
       'organization', 'releases', 'remote-agents', 'image-agents', 'hosting',
-      'tool-grants', 'inbound-auth', 'user-sessions', 'services',
+      'tool-grants', 'inbound-auth', 'im', 'user-sessions', 'services',
       // 工作台
       'chat',
       'my-teams',

@@ -212,6 +212,90 @@ describe('enterprise proxy route authorization', () => {
     await expect(conflict.json()).resolves.toEqual({ error: '冲突' });
   });
 
+  it('forwards whitelisted IM admin routes to /api/v1/im/*', async () => {
+    const cookie = sessionCookie();
+    const cases: Array<[string, string[], number]> = [
+      ['GET', ['im', 'options'], 200],
+      ['GET', ['im', 'channels'], 200],
+      ['GET', ['im', 'channels', 'wecom-support'], 200],
+      ['GET', ['im', 'channels', 'wecom-support', 'health'], 200],
+      ['PUT', ['im', 'channels', 'wecom-support'], 200],
+      ['DELETE', ['im', 'channels', 'wecom-support'], 200],
+      ['POST', ['im', 'messages'], 200],
+    ];
+    for (const [method, parts, status] of cases) {
+      upstream.mockResolvedValueOnce(Response.json({ ok: true }));
+      const request = req(parts.join('/'), {
+        method,
+        cookie,
+        headers: sameOrigin,
+        ...(method === 'POST' || method === 'PUT' ? { body: '{}' } : {}),
+      });
+      const handler = method === 'GET' ? GET : method === 'POST' ? POST : method === 'PUT' ? PUT : DELETE;
+      const res = await handler(request, ctx(...parts));
+      expect(res.status).toBe(status);
+      expect(upstream.mock.calls.at(-1)?.[0]).toBe('http://controller/api/v1/' + parts.join('/'));
+      expect(upstream.mock.calls.at(-1)?.[1].method).toBe(method);
+      expect(upstream.mock.calls.at(-1)?.[1].headers.Authorization).toBe('Bearer sa-token');
+    }
+    // Invalid channel ids, unknown IM paths and non-same-origin writes stay blocked.
+    for (const parts of [
+      ['im', 'channels', 'Bad_ID'],
+      ['im', 'webhook', 'wecom-support'],
+      ['im', 'channels', '..'],
+    ]) {
+      expect((await GET(req(parts.join('/'), { cookie, headers: sameOrigin }), ctx(...parts))).status).toBe(404);
+    }
+    expect(
+      (
+        await PUT(
+          req('im/channels/wecom-support', { method: 'PUT', cookie, body: '{}' }),
+          ctx('im', 'channels', 'wecom-support'),
+        )
+      ).status,
+    ).toBe(403);
+  });
+
+  it('gates IM channel administration behind admin sessions but keeps options readable', async () => {
+    const cookie = sessionCookie('bob', 2, { kind: 'matrix', token: 'syt_bob' });
+    upstream.mockResolvedValueOnce(Response.json({ enabled: true }));
+    const options = await GET(
+      req('im/options', { cookie, headers: sameOrigin }),
+      ctx('im', 'options'),
+    );
+    expect(options.status).toBe(200);
+    expect(upstream.mock.calls.at(-1)?.[0]).toBe('http://controller/api/v1/im/options');
+
+    for (const [method, parts] of [
+      ['GET', ['im', 'channels']],
+      ['GET', ['im', 'channels', 'wecom-support', 'health']],
+      ['PUT', ['im', 'channels', 'wecom-support']],
+      ['DELETE', ['im', 'channels', 'wecom-support']],
+      ['POST', ['im', 'messages']],
+    ] as const) {
+      const handler = method === 'GET' ? GET : method === 'POST' ? POST : method === 'PUT' ? PUT : DELETE;
+      const res = await handler(
+        req(parts.join('/'), {
+          method,
+          cookie,
+          headers: sameOrigin,
+          ...(method === 'POST' || method === 'PUT' ? { body: '{}' } : {}),
+        }),
+        ctx(...parts),
+      );
+      expect(res.status).toBe(403);
+    }
+    // IM routes are unavailable when the enterprise surface is disabled.
+    delete process.env.AGENTTEAMS_ENTERPRISE_ENABLED;
+    process.env.AGENTTEAMS_ENTERPRISE_ENABLED = 'false';
+    const disabled = await GET(
+      req('im/options', { cookie, headers: sameOrigin }),
+      ctx('im', 'options'),
+    );
+    expect(disabled.status).toBe(401);
+    delete process.env.AGENTTEAMS_ENTERPRISE_ENABLED;
+  });
+
   it('accepts external OpenAI-compatible chat invocations with an atk_ key only', async () => {
     upstream.mockResolvedValueOnce(Response.json({ choices: [] }));
     const invoked = await POST(

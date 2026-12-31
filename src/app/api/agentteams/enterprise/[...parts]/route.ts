@@ -1,15 +1,29 @@
 import { NextRequest } from 'next/server';
 import { getSessionFromRequest } from '@/lib/dashboard-session';
-import { enterpriseUrl, sameSite, statefulWorkspace } from '@/lib/enterprise-server';
+import { controllerApiUrl, enterpriseUrl, sameSite, statefulWorkspace } from '@/lib/enterprise-server';
 import { getAuthToken } from '../../proxy-helper';
 
 // Fixed API surface, no request-supplied backend, token, cookies or redirect.
 // Never replay a write on connection loss. Key creation returns a secret once.
+// IM admin routes share the same-origin proxy and forward to /api/v1/im/*.
+const channelID = '[a-z0-9][a-z0-9_-]{0,63}';
 const operations: Record<string, RegExp> = {
-  GET: /^(me|organization|resources|sessions|autoscale|endpoints|cloud|cloud\/vpcs\/[a-zA-Z0-9_-]+\/connectivity|remote-agents|images|mcp|mcp\/[a-z0-9-]+\/tools)$/,
-  POST: /^(organization\/(preview|sync)|session\/token|endpoints\/[a-z0-9-]+(\/v1\/chat\/completions)?|cloud\/vpcs|remote-agents|images|autoscale\/evaluate)$/,
-  DELETE: /^(sessions\/[a-f0-9]{32}|cloud\/vpcs\/[a-zA-Z0-9_-]+|remote-agents\/[a-z0-9-]+|images\/[a-z0-9-]+)$/,
-  PUT: /^(mcp\/[a-z0-9-]+\/[a-z0-9.-]+|autoscale)$/,
+  GET: new RegExp(
+    '^(me|organization|resources|sessions|autoscale|endpoints|cloud|cloud\/vpcs\/[a-zA-Z0-9_-]+\/connectivity|remote-agents|images|mcp|mcp\/[a-z0-9-]+\/tools|im\/options|im\/channels|im\/channels\/' +
+      channelID +
+      '|im\/channels\/' +
+      channelID +
+      '\/health)$',
+  ),
+  POST: new RegExp(
+    '^(organization\/(preview|sync)|session\/token|endpoints\/[a-z0-9-]+(\/v1\/chat\/completions)?|cloud\/vpcs|remote-agents|images|autoscale\/evaluate|im\/messages)$',
+  ),
+  DELETE: new RegExp(
+    '^(sessions\/[a-f0-9]{32}|cloud\/vpcs\/[a-zA-Z0-9_-]+|remote-agents\/[a-z0-9-]+|images\/[a-z0-9-]+|im\/channels\/' +
+      channelID +
+      ')$',
+  ),
+  PUT: new RegExp('^(mcp\/[a-z0-9-]+\/[a-z0-9.-]+|autoscale|im\/channels\/' + channelID + ')$'),
 };
 
 // OpenAI-compatible invocation with an Endpoint key can be called by external
@@ -20,6 +34,11 @@ const endpointKeyBearer = /^Bearer (atk_[A-Za-z0-9_-]+)$/;
 
 function sameOriginWrite(request: NextRequest): boolean {
   return request.headers.get('x-agentteams-dashboard') === '1' && sameSite(request);
+}
+
+function upstreamURL(path: string): string {
+  if (path === 'im' || path.startsWith('im/')) return controllerApiUrl() + '/' + path;
+  return enterpriseUrl() + '/' + path;
 }
 
 async function forward(
@@ -35,7 +54,7 @@ async function forward(
   try {
     const body = method === 'POST' || method === 'PUT' ? await request.arrayBuffer() : undefined;
     if (body && body.byteLength > limit) return new Response(null, { status: 413 });
-    const upstream = await fetch(enterpriseUrl() + '/' + path, {
+    const upstream = await fetch(upstreamURL(path), {
       method,
       body,
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
@@ -79,7 +98,7 @@ async function handle(request: NextRequest, ctx: { params: Promise<{ parts: stri
   if (!sameOriginWrite(request)) return Response.json({ error: '需要同源请求' }, { status: 403 });
   if (
     session.level < 3 &&
-    !['me', 'session/token', 'endpoints'].includes(path) &&
+    !['me', 'session/token', 'endpoints', 'im/options'].includes(path) &&
     !path.endsWith('/v1/chat/completions')
   )
     return Response.json({ error: '需要管理员权限' }, { status: 403 });

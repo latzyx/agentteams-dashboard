@@ -93,8 +93,23 @@ Content-Type: application/json
 若部署选择不经过 Dashboard 同源代理，需要在反向代理/网关把以下路径转发到 Controller：
 
 - `/api/v1/enterprise/*` → Controller `/api/v1/enterprise/*`
+- `/api/v1/im/*` → Controller `/api/v1/im/*`（IM 页面同源代理走 `/api/agentteams/enterprise/im/*`，平台回调 `/api/v1/im/webhook/<id>` 仍需要网关可达 Controller）
 - 若沿用默认 WeCom 回调：`/api/v1/enterprise/wecom/callback` 必须与 Dashboard 同源，否则 `__Host-at-wecom-ticket` Cookie 无法被 `/api/auth/wecom` 读取；
 - 同时保持 `AGENTTEAMS_WECOM_REDIRECT_URL` 或默认推导回调地址与实际 gateway host 一致。
+
+## 5.1 IM 接入配置页
+
+- 页面入口：企业版管理员（Dashboard level 3）在「观测与治理 → IM 接入」进入，hash 路由为 `#console/governance/im`，对应 section id `im`（`src/components/dashboard/sections/enterprise/im.tsx`）。
+- 功能：通道列表（平台类型、启用/停用、健康状态）、新增/编辑/启用停用/删除通道；按 `GET /api/v1/im/options` 返回的可用平台列表驱动企业微信、钉钉、飞书、微信公众号与显式 mock 平台的表单；回调地址展示与复制；凭据字段脱敏展示（`credentialsSet` + 占位提示「已配置，留空保持不变」）；路由规则（目标类型 `room` / `team` / `leader-dm` / `worker`）、白名单、每分钟限流；健康检查 `GET /api/v1/im/channels/{id}/health` 与测试发送 `POST /api/v1/im/messages`。
+- 凭据写入语义：编辑时留空的凭据字段不出现在请求 `credentials` 中（保留原值）；勾选「清除已配置值」提交空字符串清除；输入 `"***"` 时按后端契约保留原值；凭据值不会在任何 API 响应中回显。
+- 同源代理：`/api/agentteams/enterprise/im/*` 转发到 Controller `/api/v1/im/*`（`im/options` 对已登录会话可读，其余通道管理、健康检查与测试发送要求 Dashboard 管理员级别 3，写请求仍需 `X-AgentTeams-Dashboard: 1` 与同源校验；`AGENTTEAMS_ENTERPRISE_ENABLED=false` 时整条代理关闭）。
+- 平台表单元数据：当前 Controller 的 `/api/v1/im/options` 公开返回 `{enabled, mock, platforms, callbackBase}`；Dashboard 内置与 `docs/design/im-integration.md` 一致的各平台凭据/选项字段元数据，并仅展示 `platforms` 中返回的平台。
+- 限制与提示：
+  - Controller 需设置 `AGENTTEAMS_IM_ENABLED=1` 才启用 IM 集成；未启用时页面明确提示，不展示通道管理操作。
+  - mock 平台仅在显式设置 `AGENTTEAMS_IM_MOCK=1` 时由 `/api/v1/im/options` 返回并在页面提示「仅用于本地开发与测试，请勿在生产环境启用」；不会自动降级到 mock。
+  - 仅支持文本消息；个人微信无官方 API，不在支持范围。
+  - 健康检查仅校验本地配置，不会调用厂商 API 探测连通性；测试发送要求通道已启用。
+  - 回调地址优先使用 `callbackBase`（Controller `AGENTTEAMS_IM_CALLBACK_BASE`），未配置时使用当前 Dashboard 源；实际部署需保证该地址能到达 Controller 的 `/api/v1/im/webhook/<id>`（或在网关把 `/api/v1/im/webhook/*` 转发到 Controller）。
 
 ## 6. 已知限制（与 `docs/design/enterprise.md` 呼应）
 
@@ -115,7 +130,8 @@ npx vitest run \
   src/lib/matrix-access.test.ts \
   'src/app/api/matrix/media/[...path]/route.wecom.test.ts' \
   src/app/api/auth/enterprise/route.test.ts \
-  src/components/dashboard/sections/enterprise/services.test.tsx
+  src/components/dashboard/sections/enterprise/services.test.tsx \
+  src/components/dashboard/sections/enterprise/im.test.tsx 
 npm run typecheck
 npx eslint <modified files>
 ```
