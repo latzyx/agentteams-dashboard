@@ -120,7 +120,10 @@ async function firstLine(url: string, fetchImpl: typeof fetch): Promise<string |
 
 async function extractTar(tarPath: string, destDir: string): Promise<void> {
   await mkdir(destDir, { recursive: true });
-  await execFileAsync('tar', ['-xzf', tarPath, '-C', destDir]);
+  const args = ['-xzf', tarPath, '-C', destDir];
+  // GNU tar on Windows treats "C:" as a remote host unless --force-local is set.
+  if (process.platform === 'win32') args.unshift('--force-local');
+  await execFileAsync('tar', args);
   // Sanity: a real standalone build has these two markers.
   await stat(join(destDir, 'server.js'));
   await stat(join(destDir, '.next', 'BUILD_ID'));

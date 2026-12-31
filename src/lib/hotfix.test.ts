@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -11,6 +11,11 @@ import {
   HOTFIX_MAX_BYTES,
 } from './hotfix';
 import { compareSemver } from './version';
+
+function tarArgs(args: string[]): string[] {
+  // GNU tar on Windows treats "C:" as a remote host unless --force-local is set.
+  return process.platform === 'win32' ? ['--force-local', ...args] : args;
+}
 
 describe('selectHotfixAssets', () => {
   it('picks the tarball and checksum by prefix', () => {
@@ -75,9 +80,9 @@ describe('applyHotfix', () => {
     writeFileSync(join(stage, '.next', 'BUILD_ID'), `${tag}-build\n`);
 
     const tarPath = join(workRoot, `dashboard-hotfix-${tag}.tar.gz`);
-    execFileSync('tar', ['-czf', tarPath, '-C', stage, '.']);
+    execFileSync('tar', tarArgs(['-czf', tarPath, '-C', stage, '.']));
     const shaPath = `${tarPath}.sha256`;
-    const hash = createHash('sha256').update(execFileSync('cat', [tarPath])).digest('hex');
+    const hash = createHash('sha256').update(readFileSync(tarPath)).digest('hex');
     writeFileSync(shaPath, `${hash}  dashboard-hotfix-${tag}.tar.gz\n`);
     return { tarUrl: tarPath, sha256Url: shaPath };
   }
@@ -134,7 +139,7 @@ describe('applyHotfix', () => {
     mkdirSync(badStage, { recursive: true });
     writeFileSync(join(badStage, 'server.js'), 'bad server');
     const tarPath = join(workRoot, 'bad.tar.gz');
-    execFileSync('tar', ['-czf', tarPath, '-C', badStage, '.']);
+    execFileSync('tar', tarArgs(['-czf', tarPath, '-C', badStage, '.']));
 
     const { readFile } = await import('node:fs/promises');
     const fetchImpl = (async (url: string | URL) => {
