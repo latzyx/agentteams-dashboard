@@ -53,6 +53,24 @@ describe('GET /api/auth/session (M19 dashboard session)', () => {
     });
   });
 
+  it('reports a controller-token session as level 3 / controller-token mode without leaking the token', async () => {
+    const { cookieValue } = createSession({
+      user: 'controller-admin',
+      crLevel: 1,
+      credential: { kind: 'controller-token', token: 'ctl_secret' },
+    });
+    const res = await GET(requestWith(`${SESSION_COOKIE_NAME}=${cookieValue}`));
+    const data = await res.json();
+    expect(data).toEqual({
+      authenticated: true,
+      username: 'controller-admin',
+      level: 3,
+      mode: 'controller-token',
+      higressSession: false,
+    });
+    expect(JSON.stringify(data)).not.toContain('ctl_secret');
+  });
+
   it('reports the L2 (Matrix) session as level 2 / matrix mode with the human name', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ name: 'bob', permissionLevel: 2, accessibleTeams: ['biz-team'] })));
     const { cookieValue } = createSession({

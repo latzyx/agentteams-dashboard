@@ -151,6 +151,8 @@ it('lists inbound keys and revokes one', async () => {
   });
   view(<InboundAuth />);
   expect(await screen.findByText('工单系统')).toBeVisible();
+  expect(screen.getByText('atk_')).toBeVisible();
+  expect(screen.queryByText('atep_')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '吊销' }));
   fireEvent.click(screen.getByRole('button', { name: '确认吊销' }));
   await waitFor(() =>

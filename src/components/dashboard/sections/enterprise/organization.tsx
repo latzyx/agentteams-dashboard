@@ -392,18 +392,31 @@ function Grants({
   const [dept, setDept] = useState(initial);
   const rule = rules.find((r) => r.departmentId === dept);
   const [choice, setChoice] = useState<string>();
-  const kind = choice ?? (rule?.teams?.length ? 'teams' : rule?.workers?.length ? 'workers' : '');
-  const items = kind === 'teams' ? resources.teams : resources.workers.map((w) => w.name);
+  const kind =
+    choice ??
+    (rule?.permissionLevel === 1
+      ? 'admin'
+      : rule?.teams?.length
+        ? 'teams'
+        : rule?.workers?.length
+          ? 'workers'
+          : '');
+  const items =
+    kind === 'teams' ? resources.teams : kind === 'workers' ? resources.workers.map((w) => w.name) : [];
   return (
     <Form
       title="部门授权"
       close={close}
       submit="预览变更"
       save={async (f) => {
-        const selected = f.getAll('items').map(String);
-        if (kind && !selected.length) throw new Error('请至少选择一项资源');
         const next = rules.filter((r) => r.departmentId !== dept);
-        if (kind) next.push({ departmentId: dept, [kind]: selected });
+        if (kind === 'admin') {
+          next.push({ departmentId: dept, permissionLevel: 1 });
+        } else if (kind) {
+          const selected = f.getAll('items').map(String);
+          if (!selected.length) throw new Error('请至少选择一项资源');
+          next.push({ departmentId: dept, [kind]: selected });
+        }
         await preview(next);
       }}
     >
@@ -432,11 +445,12 @@ function Grants({
           onChange={(e) => setChoice(e.target.value)}
         >
           <option value="">不授权</option>
+          <option value="admin">系统管理员</option>
           <option value="teams">指定团队</option>
           <option value="workers">指定 Agent</option>
         </NativeSelect>
       </label>
-      {kind && (
+      {(kind === 'teams' || kind === 'workers') && (
         <Checks
           key={dept + kind}
           values={items.map((n) => [n, n])}

@@ -45,7 +45,7 @@ export default function InboundAuth() {
       }
     >
       <p className={muted}>
-        入站调用需在请求头携带 Endpoint 调用密钥（<code>atep_</code>）；登录用户也可在「我的服务」签发短期令牌（
+        入站调用需在请求头携带 Endpoint 调用密钥（<code>atk_</code>）；登录用户也可在「我的服务」签发短期令牌（
         <code>ates_</code>）。MCP 工具级授权请在「MCP 工具授权」中按 Agent 配置。
       </p>
       {list.data && (

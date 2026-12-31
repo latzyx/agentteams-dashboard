@@ -106,6 +106,65 @@ it('filters by direct department and includes descendants only on request', asyn
   expect(screen.getByTitle('总部')).toBeVisible();
   expect(screen.getByTitle('总部 / 运营 / 项目组')).toBeVisible();
 });
+function mockGrantPreview(routes: { rules: unknown[] }) {
+  const writes: { rules: unknown[] }[] = [];
+  const departments = fixture.departments;
+  const fetchMock = async (url: string, options: RequestInit = {}) => {
+    if (options.method === 'POST') {
+      const body = JSON.parse(String(options.body)) as { rules: unknown[] };
+      writes.push(body);
+      return Response.json({
+        revision: 'rev-1',
+        departments,
+        changes: [],
+        removed: [],
+        total: 0,
+        rules: body.rules,
+        issues: [],
+        needsConfirmation: false,
+      });
+    }
+    if (url.endsWith('/organization/')) return Response.json({ ...fixture, rules: routes.rules });
+    if (url.endsWith('/resources/')) return Response.json(resources);
+    return new Response(null, { status: 404 });
+  };
+  vi.stubGlobal('fetch', vi.fn(fetchMock));
+  return writes;
+}
+it('keeps an existing 系统管理员 rule when saving department grants', async () => {
+  const writes = mockGrantPreview({ rules: [{ departmentId: 1, permissionLevel: 1 }] });
+  view(<Organization />);
+  fireEvent.click(await screen.findByRole('button', { name: '部门授权' }));
+  expect(screen.getByLabelText('访问范围')).toHaveValue('admin');
+  fireEvent.click(screen.getByRole('button', { name: '预览变更' }));
+  await waitFor(() =>
+    expect(writes).toEqual([{ rules: [{ departmentId: 1, permissionLevel: 1 }] }]),
+  );
+});
+it('assigns 系统管理员 from the access scope selector', async () => {
+  const writes = mockGrantPreview({
+    rules: [
+      { departmentId: 1, permissionLevel: 1 },
+      { departmentId: 2, teams: ['ops'] },
+    ],
+  });
+  view(<Organization />);
+  fireEvent.click(await screen.findByRole('button', { name: '部门授权' }));
+  fireEvent.change(screen.getByLabelText('主部门'), { target: { value: '2' } });
+  expect(screen.getByLabelText('访问范围')).toHaveValue('teams');
+  fireEvent.change(screen.getByLabelText('访问范围'), { target: { value: 'admin' } });
+  fireEvent.click(screen.getByRole('button', { name: '预览变更' }));
+  await waitFor(() =>
+    expect(writes).toEqual([
+      {
+        rules: [
+          { departmentId: 1, permissionLevel: 1 },
+          { departmentId: 2, permissionLevel: 1 },
+        ],
+      },
+    ]),
+  );
+});
 it('publishes only after confirmation and sends the displayed revision', async () => {
   const writes = mockApi();
   view(<Releases />);

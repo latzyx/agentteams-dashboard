@@ -96,7 +96,12 @@ export async function GET(request: NextRequest) {
     authenticated: true,
     username: session.user,
     level: session.level,
-    mode: session.credential.kind === 'sa' ? 'higress' : 'matrix',
+    mode:
+      session.credential.kind === 'sa'
+        ? 'higress'
+        : session.credential.kind === 'controller-token'
+          ? 'controller-token'
+          : 'matrix',
     higressSession,
   }, { status: 200 });
 }
