@@ -150,7 +150,7 @@ export default function Sessions() {
                   ]}
                 />
                 <p className={muted}>
-                  按活跃 Session 与目标并发自动调整 Worker 副本数量；启用后新的扩缩容周期按当前策略执行。
+                  实验能力：仅根据活跃 Session 与在途请求计算建议副本数，不会实际创建、唤醒或休眠 Worker（当前为观察用途）。
                 </p>
               </section>
             </>

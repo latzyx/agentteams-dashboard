@@ -42,7 +42,7 @@ export default function ImageAgents() {
       }
     >
       <p className={muted}>
-        高代码 Agent 以容器镜像托管，平台负责 HTTPS 入口、健康检查、独立访问凭据与副本弹性；建议使用 sha256 摘要固定镜像。
+        实验能力：仅登记自定义镜像元数据并作为 Endpoint 部署目标，不会构建镜像或创建/运行容器；平台暂不负责 HTTPS 入口、健康检查、访问凭据或副本弹性。建议使用 sha256 摘要固定镜像。
       </p>
       {list.data && (
         <div className={panel}>

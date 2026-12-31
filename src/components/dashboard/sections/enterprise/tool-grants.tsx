@@ -139,7 +139,7 @@ export default function ToolGrants() {
               ) : (
                 <p>正在读取工具…</p>
               )}
-              <p className={muted}>仅开放勾选的工具，Agent 的现有审批要求继续生效。</p>
+              <p className={muted}>实验能力：当前仅保存工具授权策略，不会拦截或限制 Agent 的工具调用（尚未接入执行链路）。</p>
             </>
           )}
         </Form>

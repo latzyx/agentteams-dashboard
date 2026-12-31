@@ -98,11 +98,11 @@ Content-Type: application/json
 
 ## 6. 已知限制（与 `docs/design/enterprise.md` 呼应）
 
-- 后端设计文档已说明：MCP 工具授权目前仅存储策略、未接入实际调用执行链；弹性伸缩仅保存策略、无扩缩容执行器（`EvaluateAutoscale` 无副作用）；云 VPC / 远程 Agent / 自定义镜像为本地元数据/Mock；无 URL 目标的 Endpoint 返回本地 mock 响应。相关页面在接入真实执行器前应按「仅登记 / 本地 Mock」理解，不作为生产可用的完整能力宣传。
+- 后端设计文档已说明：MCP 工具授权目前仅存储策略、未接入实际调用执行链；弹性伸缩仅保存策略、无扩缩容执行器（`EvaluateAutoscale` 无副作用）；云 VPC / 远程 Agent / 自定义镜像为本地元数据/Mock；无 URL 目标的 Endpoint 仅在显式 mock 模式（`AGENTTEAMS_ENTERPRISE_MOCK=1`）返回本地 mock 响应，否则返回 502。相关页面在接入真实执行器前应按「仅登记 / 本地 Mock」理解，不作为生产可用的完整能力宣传。
 - 企业状态保存在 Controller 单文档 `enterprise/state.json`（本地测试为内存），尚未纳入 CRD/Reconciler 体系；企业会话保存在 Controller 内存，多副本或重启会导致会话失效（需重新登录），部署时请约束 Controller 单副本或使用会话粘滞。
 - Dashboard 会话同样保存在单进程内存：容器重启需要重新登录；`DASHBOARD_SESSION_SECRET` 必须配置（≥64 字符）否则多用户登录 fail-closed。
 - 旧的 `matrix + wecomUserId` 会话形状只用于兼容，新登录统一写入 `wecom` 类型；其实际有效期仍受 Controller 内存会话生命周期约束。
-- WeCom mock 模式（`AGENTTEAMS_WECOM_MOCK=1`）仅用于本地验证，会默认以首个 mock 用户（管理员）登录，禁止在生产配置中启用。
+- WeCom mock 模式需同时设置 `AGENTTEAMS_ENTERPRISE_MOCK=1` 与 `AGENTTEAMS_WECOM_MOCK=1`（与真实凭据互斥）；仅用于本地验证，未指定 `user` 时默认选择已同步的活跃非管理员成员（否则非管理员 mock 用户），不会默认管理员登录，禁止在生产配置中启用。
 - 若网关未转发 `X-Forwarded-Host` / `X-Forwarded-Proto`，WeCom 登录回调默认地址可能与实际外部域名不一致，请显式配置 `AGENTTEAMS_WECOM_REDIRECT_URL`。
 
 ## 7. 验证命令

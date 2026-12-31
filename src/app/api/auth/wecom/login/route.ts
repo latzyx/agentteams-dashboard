@@ -31,10 +31,20 @@ export async function GET(request: NextRequest) {
       signal: AbortSignal.timeout(10000),
     });
     const location = upstream.headers.get('location');
-    if (upstream.status >= 300 && upstream.status < 400 && location && /^https?:\/\//i.test(location)) {
+    // Production WeCom returns an absolute IdP URL. The local mock directory
+    // returns a relative Controller path (/api/v1/enterprise/wecom/mock/...);
+    // resolve it against the Controller origin so mock SSO works from the
+    // same-origin login route too. Protocol-relative //host URLs are rejected.
+    const target =
+      location && /^https?:\/\//i.test(location)
+        ? location
+        : location && location.startsWith('/') && !location.startsWith('//')
+          ? new URL(location, enterpriseUrl()).toString()
+          : null;
+    if (upstream.status >= 300 && upstream.status < 400 && target) {
       const headers = new Headers({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
       for (const cookie of upstream.headers.getSetCookie()) headers.append('set-cookie', cookie);
-      headers.set('Location', location);
+      headers.set('Location', target);
       return new NextResponse(null, { status: 303, headers });
     }
     return homeFailure(request);

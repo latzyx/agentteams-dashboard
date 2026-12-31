@@ -212,6 +212,24 @@ it('starts WeCom SSO through the same-origin login route and relays the callback
   expect(start.headers.get('Location')).toBe('https://open.weixin.qq.com/connect/oauth2/authorize?state=s1');
   expect(upstream.mock.calls.at(-1)?.[0]).toBe('http://controller/api/v1/enterprise/wecom/login');
 
+  // Local mock mode: the Controller returns a relative authorize path; the
+  // same-origin login route resolves it against the Controller origin.
+  upstream.mockResolvedValueOnce(
+    new Response(null, {
+      status: 302,
+      headers: { Location: '/api/v1/enterprise/wecom/mock/authorize?state=s2' },
+    }),
+  );
+  const mockStart = await wecomLoginStart(
+    new NextRequest('https://agents.test/api/auth/wecom/login', {
+      headers: { host: 'agents.test', 'sec-fetch-site': 'same-origin' },
+    }),
+  );
+  expect(mockStart.status).toBe(303);
+  expect(mockStart.headers.get('Location')).toBe(
+    'http://controller/api/v1/enterprise/wecom/mock/authorize?state=s2',
+  );
+
   // Cross-site starts are rejected without touching the Controller.
   const before = upstream.mock.calls.length;
   const blocked = await wecomLoginStart(
