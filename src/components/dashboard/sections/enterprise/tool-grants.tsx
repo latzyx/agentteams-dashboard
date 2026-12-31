@@ -53,7 +53,7 @@ export default function ToolGrants() {
               p.server,
               p.worker,
               p.tools?.join('、') || '已撤销',
-              <div className={row}>
+              <div key="actions" className={row}>
                 <Button size="sm" variant="outline" onClick={() => setEdit(p)}>
                   调整
                 </Button>

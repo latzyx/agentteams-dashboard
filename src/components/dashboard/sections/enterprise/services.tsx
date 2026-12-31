@@ -29,8 +29,9 @@ export default function Services() {
               .map((e) => [
                 e.name,
                 e.active,
-                <code className="break-all">{endpointURL(e.name)}</code>,
+                <code key="url" className="break-all">{endpointURL(e.name)}</code>,
                 <Button
+                  key="chat"
                   size="sm"
                   variant="outline"
                   onClick={() => {

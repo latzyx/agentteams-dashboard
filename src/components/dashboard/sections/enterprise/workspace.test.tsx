@@ -66,7 +66,7 @@ it('uses the original login page and exposes WeCom only when configured', () => 
   expect(screen.getByText('登录工作区')).toBeVisible();
 });
 it('mounts native pages in existing groups and applies the level gate', () => {
-  for (const id of ['organization', 'releases', 'services', 'tool-grants', 'user-sessions']) {
+  for (const id of ['organization', 'releases', 'remote-agents', 'image-agents', 'hosting', 'tool-grants', 'inbound-auth', 'services', 'user-sessions']) {
     expect(resolveHash(hashForSection(id), section => section === id)?.section).toBe(id);
   }
   const nav = (

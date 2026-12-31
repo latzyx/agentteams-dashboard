@@ -113,7 +113,8 @@ export default function Releases() {
                 {e.enabled && <Badge variant="secondary">{e.active}</Badge>}
               </h3>
               <div className={row}>
-                <Button size="sm" onClick={() => start()}>
+                <Button
+                  size="sm" onClick={() => start()}>
                   <Plus />
                   新版本
                 </Button>
@@ -176,7 +177,7 @@ export default function Releases() {
                     )}
                   </>,
                   date(v.createdAt),
-                  <div className={row}>
+                  <div key="actions" className={row}>
                     {!active && (
                       <Button
                         size="sm"
@@ -222,7 +223,7 @@ export default function Releases() {
                   size="sm"
                   variant="ghost"
                   className="text-destructive"
-                  onClick={() => setEdit({ action: 'key-revoke', endpoint: e, keyId: k.id })}
+                  key="revoke" onClick={() => setEdit({ action: 'key-revoke', endpoint: e, keyId: k.id })}
                 >
                   吊销
                 </Button>,

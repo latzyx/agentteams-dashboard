@@ -86,3 +86,42 @@ it('does not expose unconfigured login methods or trust a browser token or cross
   expect((await proxy(req(cookie), ctx('wecom', 'exchange'))).status).toBe(404);
   expect(upstream).toHaveBeenCalledTimes(1);
 });
+it('proxies enterprise cloud, remote agent, image and autoscale operations', async () => {
+  const cookie =
+    'at_dash_sess=' +
+    createSession({ user: 'admin', crLevel: 1, credential: { kind: 'sa' } }).cookieValue;
+  const operations: [string, string[]][] = [
+    ['GET', ['cloud']],
+    ['POST', ['cloud', 'vpcs']],
+    ['DELETE', ['cloud', 'vpcs', 'vpc-abc']],
+    ['GET', ['cloud', 'vpcs', 'vpc-abc', 'connectivity']],
+    ['GET', ['remote-agents']],
+    ['POST', ['remote-agents']],
+    ['DELETE', ['remote-agents', 'help-v1']],
+    ['GET', ['images']],
+    ['POST', ['images']],
+    ['DELETE', ['images', 'support-v1']],
+    ['GET', ['autoscale']],
+    ['PUT', ['autoscale']],
+    ['POST', ['autoscale', 'evaluate']],
+  ];
+  for (const [method, parts] of operations) {
+    upstream.mockResolvedValueOnce(Response.json({}));
+    const request = new NextRequest(
+      'https://agents.test/api/agentteams/enterprise/' + parts.join('/'),
+      {
+        method,
+        headers: { cookie, host: 'agents.test', 'x-agentteams-dashboard': '1' },
+        body: method === 'GET' || method === 'DELETE' ? undefined : '{}',
+      },
+    );
+    const res = await proxy(request, ctx(...parts));
+    expect(res.status).toBe(200);
+    expect(upstream.mock.calls.at(-1)?.[0]).toBe(
+      'http://controller/api/v1/enterprise/' + parts.join('/'),
+    );
+  }
+  expect(
+    (await proxy(req(cookie, undefined, { authorization: 'Bearer admin' }), ctx('hosting'))).status,
+  ).toBe(404);
+});

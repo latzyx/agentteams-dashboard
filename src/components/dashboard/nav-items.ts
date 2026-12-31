@@ -14,7 +14,7 @@ import {
   Hammer,
   Wrench,
   FolderOpen,
-  Network, Rocket, ShieldCheck, KeyRound, Workflow,
+  Network, Rocket, ShieldCheck, KeyRound, Workflow, Cloud, Container, Radio, Lock,
   type LucideIcon,
 } from 'lucide-react';
 import { ArtifactsBoxIcon } from '@/components/dashboard/artifacts-box-icon';
@@ -75,8 +75,12 @@ export interface NavItem {
 export const navItems: NavItem[] = [
   { id: 'organization', label: '组织架构', icon: Network, area: 'console', group: 'resources', legacyGroup: 'runtime', minLevel: 3, enterprise: true },
   { id: 'releases', label: '版本与发布', icon: Rocket, area: 'console', group: 'resources', legacyGroup: 'resource', minLevel: 3, enterprise: true },
+  { id: 'remote-agents', label: '远程纳管', icon: Radio, area: 'console', group: 'resources', legacyGroup: 'resource', minLevel: 3, enterprise: true },
+  { id: 'image-agents', label: '自定义镜像', icon: Container, area: 'console', group: 'resources', legacyGroup: 'resource', minLevel: 3, enterprise: true },
+  { id: 'hosting', label: '托管与 VPC', icon: Cloud, area: 'console', group: 'resources', legacyGroup: 'resource', minLevel: 3, enterprise: true },
   { id: 'tool-grants', label: 'MCP 工具授权', icon: ShieldCheck, area: 'console', group: 'resources', legacyGroup: 'resource', minLevel: 3, enterprise: true },
-  { id: 'user-sessions', label: '登录会话', icon: KeyRound, area: 'console', group: 'governance', legacyGroup: 'runtime', minLevel: 3, enterprise: true },
+  { id: 'inbound-auth', label: '入站鉴权', icon: Lock, area: 'console', group: 'governance', legacyGroup: 'resource', minLevel: 3, enterprise: true },
+  { id: 'user-sessions', label: '会话与弹性', icon: KeyRound, area: 'console', group: 'governance', legacyGroup: 'runtime', minLevel: 3, enterprise: true },
   { id: 'services', label: '我的服务', icon: Workflow, area: 'workbench', group: 'task-center', legacyGroup: 'core', enterprise: true },
   // ── 工作台（一级主线） ──
   // 协作空间：Matrix 房间升级为「工作单元」（F1.1）。id 仍为 chat。

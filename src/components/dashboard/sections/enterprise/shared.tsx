@@ -167,7 +167,7 @@ type FormProps = {
   title: string;
   close: () => void;
   submit?: string;
-  save?: (data: FormData) => Promise<void>;
+  save?: (_data: FormData) => Promise<void>;
   children: ReactNode;
   danger?: boolean;
   wide?: boolean;

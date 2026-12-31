@@ -239,7 +239,7 @@ export default function Organization() {
                   byId.get(m.departmentId)?.name ?? '已移除',
                   m.position || '—',
                   grant(m),
-                  <Badge variant="outline">{status(m)}</Badge>,
+                  <Badge key="status" variant="outline">{status(m)}</Badge>,
                 ])}
               />
               <div className={spread + ' p-4 border-t'}>
@@ -387,7 +387,7 @@ function Grants({
   resources: Resources;
   initial: number;
   close: () => void;
-  preview: (rules: Rule[]) => Promise<void>;
+  preview: (_rules: Rule[]) => Promise<void>;
 }) {
   const [dept, setDept] = useState(initial);
   const rule = rules.find((r) => r.departmentId === dept);

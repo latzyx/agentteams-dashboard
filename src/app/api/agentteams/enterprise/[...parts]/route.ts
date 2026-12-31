@@ -6,10 +6,10 @@ import { getAuthToken } from '../../proxy-helper';
 // Fixed API surface, no request-supplied backend, token, cookies or redirect.
 // Never replay a write on connection loss. Key creation returns a secret once.
 const operations: Record<string, RegExp> = {
-  GET: /^(me|organization|resources|sessions|endpoints|mcp|mcp\/[a-z0-9-]+\/tools)$/,
-  POST: /^(organization\/(preview|sync)|session\/token|endpoints\/[a-z0-9-]+(\/v1\/chat\/completions)?)$/,
-  DELETE: /^sessions\/[a-f0-9]{32}$/,
-  PUT: /^mcp\/[a-z0-9-]+\/[a-z0-9.-]+$/,
+  GET: /^(me|organization|resources|sessions|autoscale|endpoints|cloud|cloud\/vpcs\/[a-zA-Z0-9_-]+\/connectivity|remote-agents|images|mcp|mcp\/[a-z0-9-]+\/tools)$/,
+  POST: /^(organization\/(preview|sync)|session\/token|endpoints\/[a-z0-9-]+(\/v1\/chat\/completions)?|cloud\/vpcs|remote-agents|images|autoscale\/evaluate)$/,
+  DELETE: /^(sessions\/[a-f0-9]{32}|cloud\/vpcs\/[a-zA-Z0-9_-]+|remote-agents\/[a-z0-9-]+|images\/[a-z0-9-]+)$/,
+  PUT: /^(mcp\/[a-z0-9-]+\/[a-z0-9.-]+|autoscale)$/,
 };
 
 async function handle(request: NextRequest, ctx: { params: Promise<{ parts: string[] }> }) {

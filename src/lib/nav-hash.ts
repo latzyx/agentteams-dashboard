@@ -32,7 +32,11 @@ export type TeamAgentsTab = (typeof TEAM_AGENTS_TABS)[number];
 const SECTION_TO_HASH: Record<string, string> = {
   organization: 'console/resources/organization',
   releases: 'console/resources/releases',
+  'remote-agents': 'console/resources/remote-agents',
+  'image-agents': 'console/resources/image-agents',
+  hosting: 'console/resources/hosting',
   'tool-grants': 'console/resources/tool-grants',
+  'inbound-auth': 'console/governance/inbound-auth',
   'user-sessions': 'console/governance/user-sessions',
   services: 'workbench/services',
   'my-workbench': 'workbench/me',
@@ -298,7 +302,11 @@ function resolveLayeredHash(hash: string): ResolvedHash | null {
     const consoleMap: Record<string, string> = {
       'resources/organization': 'organization',
       'resources/releases': 'releases',
+      'resources/remote-agents': 'remote-agents',
+      'resources/image-agents': 'image-agents',
+      'resources/hosting': 'hosting',
       'resources/tool-grants': 'tool-grants',
+      'governance/inbound-auth': 'inbound-auth',
       'governance/user-sessions': 'user-sessions',
       'resources': 'workers',
       'resources/workers': 'workers',
