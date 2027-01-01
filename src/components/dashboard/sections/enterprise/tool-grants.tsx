@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { NativeSelect } from '@/components/ui/native-select';
 import {
   api,
@@ -27,6 +28,9 @@ export default function ToolGrants() {
     (s) => resources.data?.targets[s] === 'mcp',
   );
   const workers = resources.data?.workers ?? [];
+  const sharedWorkerPermission = new Map(
+    workers.filter((w) => w.shared).map((w) => [w.name, w.permission ?? ''] as const),
+  );
   const discovery = useData<string[]>(
     'mcp/' + encodeURIComponent(edit?.server ?? '') + '/tools',
     !!edit?.server && !edit.remove,
@@ -51,7 +55,14 @@ export default function ToolGrants() {
             empty="尚未授权任何工具"
             rows={policies.data.map((p) => [
               p.server,
-              p.worker,
+              <span key="agent">
+                {p.worker}
+                {sharedWorkerPermission.has(p.worker) && (
+                  <Badge variant="secondary" className="ml-1">
+                    团队共享
+                  </Badge>
+                )}
+              </span>,
               p.tools?.join('、') || '已撤销',
               <div key="actions" className={row}>
                 <Button size="sm" variant="outline" onClick={() => setEdit(p)}>
@@ -123,7 +134,10 @@ export default function ToolGrants() {
                   onChange={(e) => setEdit({ ...edit, worker: e.target.value })}
                 >
                   {workers.map((w) => (
-                    <option key={w.name}>{w.name}</option>
+                    <option key={w.name} value={w.name}>
+                      {w.name}
+                      {w.shared ? `（团队共享${w.permission ? ' · ' + w.permission : ''}）` : ''}
+                    </option>
                   ))}
                 </NativeSelect>
               </label>

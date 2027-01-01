@@ -53,12 +53,24 @@ export default function Releases() {
   const selected = list.data?.find((e) => e.name === name) ?? list.data?.[0];
   const departments = departmentTree(org.data?.departments ?? []);
   const targets: [string, string][] = [];
+  const sharedManaged = new Set(
+    (resources.data?.sharedAgents ?? [])
+      .filter((item) => item.agentKind === 'managed')
+      .map((item) => item.agentName),
+  );
   for (const [id, kind] of Object.entries(resources.data?.targets ?? {})) {
     if (kind === 'managed' || kind === 'remote')
-      targets.push(['target/' + id, (kind === 'managed' ? '托管镜像' : '远程 Agent') + ' · ' + id]);
+      targets.push([
+        'target/' + id,
+        (kind === 'managed' ? '托管镜像' : '远程 Agent') +
+          ' · ' +
+          id +
+          (kind === 'managed' && sharedManaged.has(id) ? ' · 团队共享' : ''),
+      ]);
   }
   for (const w of resources.data?.workers ?? [])
-    if (w.published) targets.push(['worker/' + w.name, 'Worker · ' + w.name]);
+    if (w.published)
+      targets.push(['worker/' + w.name, 'Worker · ' + w.name + (w.shared ? ' · 团队共享' : '')]);
   const [dest, setDest] = useState('');
   const target = dest || targets[0]?.[0] || '';
   const start = (newEndpoint = false) => {

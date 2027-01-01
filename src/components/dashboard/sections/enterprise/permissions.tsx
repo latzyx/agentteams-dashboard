@@ -143,6 +143,15 @@ export default function Permissions() {
     () => (resources.data?.workers ?? []).map((worker) => worker.name),
     [resources.data?.workers],
   );
+  const sharedWorkerPermissions = useMemo(
+    () =>
+      Object.fromEntries(
+        (resources.data?.workers ?? [])
+          .filter((worker) => worker.shared)
+          .map((worker) => [worker.name, worker.permission ?? '']),
+      ) as Record<string, string>,
+    [resources.data?.workers],
+  );
   const orgTree = departmentTree(org.data?.departments ?? []);
   const orgRules = org.data?.incomplete ? org.data.pendingRules ?? [] : org.data?.rules ?? [];
   const deptNames = new Map(orgTree.map((node) => [node.id, node.path]));
@@ -463,6 +472,7 @@ export default function Permissions() {
           human={editing}
           teamNames={teamNames}
           workerNames={workerNames}
+          sharedWorkerPermissions={sharedWorkerPermissions}
           loaded={!!resources.data}
           pending={updateHuman.isPending}
           onClose={() => setEditing(undefined)}
@@ -571,6 +581,7 @@ function PermissionDialog({
   human,
   teamNames,
   workerNames,
+  sharedWorkerPermissions,
   loaded,
   pending,
   onClose,
@@ -579,6 +590,7 @@ function PermissionDialog({
   human: HumanResponse;
   teamNames: string[];
   workerNames: string[];
+  sharedWorkerPermissions: Record<string, string>;
   loaded: boolean;
   pending: boolean;
   onClose: () => void;
@@ -604,7 +616,13 @@ function PermissionDialog({
   }));
   const workerOptions = Array.from(new Set([...workerNames, ...workers])).map((name) => ({
     value: name,
-    label: workerNames.includes(name) ? name : `${name}（当前配置）`,
+    label: workerNames.includes(name)
+      ? `${name}${
+          sharedWorkerPermissions[name] !== undefined
+            ? `（团队共享${sharedWorkerPermissions[name] ? ' · ' + sharedWorkerPermissions[name] : ''}）`
+            : ''
+        }`
+      : `${name}（当前配置）`,
     missing: loaded && !workerNames.includes(name),
   }));
   const capabilityOptions = Array.from(new Set([...CAPABILITIES.map((item) => item.value), ...capabilities])).map(

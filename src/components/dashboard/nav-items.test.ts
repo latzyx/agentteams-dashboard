@@ -14,7 +14,7 @@ describe('Navigation with groups (Workbench IA)', () => {
     const ids = navItems.map((item) => item.id);
     expect(ids).toEqual([
       'organization', 'releases', 'remote-agents', 'image-agents', 'repositories', 'hosting',
-      'tool-grants', 'inbound-auth', 'im', 'quotas', 'permissions', 'user-sessions', 'services',
+      'tool-grants', 'inbound-auth', 'im', 'quotas', 'permissions', 'agent-shares', 'user-sessions', 'services',
       // 工作台
       'chat',
       'my-teams',
@@ -117,6 +117,7 @@ describe('UI level gate (M19 dual track)', () => {
     expect(ids).toContain('quotas');
     expect(ids).toContain('repositories');
     expect(ids).toContain('services');
+    expect(ids).toContain('agent-shares');
     // Permission configuration and other enterprise admin pages stay hidden.
     expect(ids).not.toContain('permissions');
     expect(ids).not.toContain('organization');
@@ -129,6 +130,7 @@ describe('UI level gate (M19 dual track)', () => {
       .map((item) => item.id);
     expect(ids).toContain('quotas');
     expect(ids).toContain('services');
+    expect(ids).toContain('agent-shares');
     expect(ids).not.toContain('repositories');
     expect(ids).not.toContain('permissions');
   });

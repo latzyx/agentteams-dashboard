@@ -14,7 +14,7 @@ import {
   Hammer,
   Wrench,
   FolderOpen,
-  Network, Rocket, Shield, ShieldCheck, KeyRound, Workflow, Cloud, Container, Radio, Lock, Coins, GitBranch,
+  Network, Rocket, Shield, ShieldCheck, KeyRound, Workflow, Cloud, Container, Radio, Lock, Coins, GitBranch, Share2,
   type LucideIcon,
 } from 'lucide-react';
 import { ArtifactsBoxIcon } from '@/components/dashboard/artifacts-box-icon';
@@ -84,6 +84,7 @@ export const navItems: NavItem[] = [
   { id: 'im', label: 'IM 接入', icon: MessageSquare, area: 'console', group: 'governance', legacyGroup: 'resource', minLevel: 3, enterprise: true },
   { id: 'quotas', label: '额度与用量', icon: Coins, area: 'console', group: 'governance', legacyGroup: 'resource', minLevel: 1, enterprise: true },
   { id: 'permissions', label: '权限配置', icon: Shield, area: 'console', group: 'governance', legacyGroup: 'runtime', minLevel: 3, enterprise: true },
+  { id: 'agent-shares', label: '智能体共享', icon: Share2, area: 'console', group: 'governance', legacyGroup: 'runtime', minLevel: 1, enterprise: true },
   { id: 'user-sessions', label: '会话与弹性', icon: KeyRound, area: 'console', group: 'governance', legacyGroup: 'runtime', minLevel: 3, enterprise: true },
   { id: 'services', label: '我的服务', icon: Workflow, area: 'workbench', group: 'task-center', legacyGroup: 'core', enterprise: true },
   // ── 工作台（一级主线） ──

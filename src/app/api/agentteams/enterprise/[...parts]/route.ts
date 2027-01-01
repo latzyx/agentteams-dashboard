@@ -11,6 +11,8 @@ const subjectKind = '(org|Org|team|Team|human|Human|worker|Worker|endpoint|Endpo
 const subjectName = '[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}';
 const repoName = '[a-z0-9][a-z0-9._-]{0,62}';
 const taskID = '[A-Za-z0-9][A-Za-z0-9._-]{0,127}';
+const shareName = '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?';
+const shareKind = '(worker|managed)';
 const operations: Record<string, RegExp> = {
   GET: new RegExp(
     '^(me|organization|resources|sessions|autoscale|endpoints|cloud|cloud\/vpcs\/[a-zA-Z0-9_-]+\/connectivity|remote-agents|images|mcp|mcp\/[a-z0-9-]+\/tools|im\/options|im\/channels|im\/channels\/' +
@@ -23,12 +25,18 @@ const operations: Record<string, RegExp> = {
       subjectName +
       '|usage|repositories|repositories\/' +
       repoName +
-      '|tasks\/' +
+      '|agent-shares|agent-shares\/' +
+      shareKind +
+      '\/' +
+      shareName +
+      '|teams\/' +
+      shareName +
+      '\/agents|tasks\/' +
       taskID +
       '\/git\/(status|diff))$',
   ),
   POST: new RegExp(
-    '^(organization\/(preview|sync)|session\/token|endpoints\/[a-z0-9-]+(\/v1\/chat\/completions)?|cloud\/vpcs|remote-agents|images|autoscale\/evaluate|im\/messages|quotas\/reconcile|repositories|tasks\/' +
+    '^(organization\/(preview|sync)|session\/token|endpoints\/[a-z0-9-]+(\/v1\/chat\/completions)?|cloud\/vpcs|remote-agents|images|autoscale\/evaluate|im\/messages|quotas\/reconcile|repositories|agent-shares|tasks\/' +
       taskID +
       '\/git\/(prepare|commit))$',
   ),
@@ -37,6 +45,12 @@ const operations: Record<string, RegExp> = {
       channelID +
       '|repositories\/' +
       repoName +
+      '|agent-shares\/' +
+      shareKind +
+      '\/' +
+      shareName +
+      '\/' +
+      shareName +
       ')$',
   ),
   PUT: new RegExp(
@@ -48,6 +62,12 @@ const operations: Record<string, RegExp> = {
       subjectName +
       '|repositories\/' +
       repoName +
+      '|agent-shares\/' +
+      shareKind +
+      '\/' +
+      shareName +
+      '\/' +
+      shareName +
       ')$',
   ),
 };
@@ -133,18 +153,26 @@ async function handle(request: NextRequest, ctx: { params: Promise<{ parts: stri
   }
   if (!statefulWorkspace()) return Response.json({ error: '请先登录' }, { status: 401 });
   if (!sameOriginWrite(request)) return Response.json({ error: '需要同源请求' }, { status: 403 });
-  // Quota/usage and repository reads are scoped by the Controller for
-  // non-admin callers (L2 teams / L3 workers), so the proxy forwards them
-  // for every authenticated session and leaves the boundary to Controller.
-  const scopedRead =
+  // Quota/usage, repository, resources and agent-share reads are scoped by
+  // the Controller for non-admin callers (L2 teams / L3 workers), so the proxy
+  // forwards them for every authenticated session and leaves the boundary to
+  // Controller. Writes (including share create/update/delete) stay admin-only.
+  const agentShareRead =
     method === 'GET' &&
-    (path === 'quotas' ||
-      path === 'quotas/status' ||
-      path.startsWith('quotas/') ||
-      path === 'usage' ||
-      path.startsWith('usage/') ||
-      path === 'repositories' ||
-      path.startsWith('repositories/'));
+    (path === 'agent-shares' ||
+      path.startsWith('agent-shares/') ||
+      /^teams\/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\/agents$/.test(path));
+  const scopedRead =
+    agentShareRead ||
+    (method === 'GET' &&
+      (path === 'resources' ||
+        path === 'quotas' ||
+        path === 'quotas/status' ||
+        path.startsWith('quotas/') ||
+        path === 'usage' ||
+        path.startsWith('usage/') ||
+        path === 'repositories' ||
+        path.startsWith('repositories/')));
   const taskGit = /^tasks\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\/git\/(status|diff|prepare|commit)$/.test(path);
   if (
     session.level < 3 &&
@@ -156,6 +184,13 @@ async function handle(request: NextRequest, ctx: { params: Promise<{ parts: stri
     return Response.json({ error: '需要管理员权限' }, { status: 403 });
   const token = session.credential.kind === 'sa' ? await getAuthToken() : session.credential.token;
   if (!token) return Response.json({ error: '当前登录未绑定 Controller 凭据' }, { status: 403 });
-  return forward(request, path, token, request.signal);
+  // Share deletion carries the optimistic-lock revision as a query parameter;
+  // forward only that fixed parameter and never arbitrary query strings.
+  const revision = request.nextUrl.searchParams.get('revision');
+  const forwardPath =
+    method === 'DELETE' && path.startsWith('agent-shares/') && revision
+      ? path + '?revision=' + encodeURIComponent(revision)
+      : path;
+  return forward(request, forwardPath, token, request.signal);
 }
 export { handle as GET, handle as POST, handle as PUT, handle as DELETE };

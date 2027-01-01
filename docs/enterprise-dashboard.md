@@ -31,7 +31,7 @@ Dashboard 通过同源 Next.js 路由代理企业版能力，浏览器只需访�
 - 安全边界：
   - 固定 method + path 白名单（见 `src/app/api/agentteams/enterprise/[...parts]/route.ts`），未知路径/方法直接 404；
   - 必须携带 Dashboard 会话 Cookie；写请求要求 `X-AgentTeams-Dashboard: 1` 且通过同源校验（Origin / `Sec-Fetch-Site`）；
-  - 非管理员会话允许 `me`、`session/token`、`endpoints`、`endpoints/*/v1/chat/completions`、`im/options`、任务 Git 路由（`tasks/{id}/git/{status,diff,prepare,commit}`，Controller 按任务归属/团队校验），以及只读的 `quotas*`、`usage`、`repositories*`（Controller 继续按 Human permissionLevel 的 accessibleTeams / accessibleWorkers 与主体 scope 收敛）；其余管理接口与所有写请求（含 `PUT quotas/{kind}/{name}`、`POST/PUT/DELETE repositories`）仍要求 dashboard level 3 管理员；
+  - 非管理员会话允许 `me`、`session/token`、`endpoints`、`endpoints/*/v1/chat/completions`、`im/options`、任务 Git 路由（`tasks/{id}/git/{status,diff,prepare,commit}`，Controller 按任务归属/团队校验），以及只读的 `quotas*`、`usage`、`repositories*`、`resources`、`agent-shares`、`agent-shares/{kind}/{name}`、`teams/{team}/agents`（Controller 继续按 Human permissionLevel 的 accessibleTeams / accessibleWorkers 与主体 scope 收敛）；其余管理接口与所有写请求（含 `PUT quotas/{kind}/{name}`、`POST/PUT/DELETE repositories`、`POST/PUT/DELETE agent-shares*`）仍要求 dashboard level 3 管理员；
   - 请求体上限 128 KiB（chat completions 为 4 MiB），超限返回 413；
   - 上游不可达/连接中断返回 502，不自动重放写请求；
   - 响应统一 `Cache-Control: no-store`。
@@ -68,6 +68,14 @@ Content-Type: application/json
 - `DashboardSession.credential` 使用显式联合类型：`sa` / `controller-token` / `matrix` / `wecom`（旧的 `matrix + wecomUserId` 形状在创建会话时会归一化为 `wecom`，保持兼容）。
 - WeCom 会话的浏览器端标记保存在独立的 `src/lib/wecom-session.ts` 中，不再向 `useMatrixStore` 注入 `'dashboard-wecom'` token 或 `https://wecom.invalid` homeserver；Matrix API / 媒体代理 helper 通过 `src/lib/matrix-access.ts` 统一判断会话类型。
 - `/api/matrix/proxy-helper.ts` 与 `/api/matrix/media/[...path]` 等服务端路由直接从 HttpOnly 会话 Cookie 解析 WeCom 凭据并路由到 Controller `/api/v1/enterprise/matrix`，客户端无需传 `homeserver` 或伪造 Authorization。
+
+### 2.1.1 企业智能体团队共享代理路由
+
+同源代理额外放行以下路径（Controller 契约见 `AgentTeams/docs/design/enterprise.md` 第 8 节）：
+
+- `GET /api/v1/enterprise/agent-shares`、`GET /api/v1/enterprise/agent-shares/{kind}/{name}`、`GET /api/v1/enterprise/teams/{team}/agents`：所有已登录会话可读，Controller 按 L2/L3 团队范围 / 自有范围过滤并返回 403/404；
+- `POST /api/v1/enterprise/agent-shares`、`PUT/DELETE /api/v1/enterprise/agent-shares/{kind}/{name}/{team}`：仅 Dashboard level 3 管理员；`DELETE` 仅转发固定的 `revision` 查询参数（忽略其余查询串），写请求仍需 `X-AgentTeams-Dashboard: 1` 与同源校验；
+- 路径白名单限制 `kind` 为 `worker|managed`，`name`/`team` 为 DNS-label 风格名称（`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`），不匹配返回 404。
 
 ## 3. 中间件校验与降级策略
 
@@ -151,6 +159,14 @@ Content-Type: application/json
   - L2 / Dashboard level 2：`我的服务`、`额度与用量`（团队只读）、`仓库`（团队只读）；其余企业管理页隐藏。
   - L3 / Dashboard level 1：`我的服务`、`额度与用量`（本人与授权 Agent 只读）；其余页面隐藏。
 
+## 5.6 企业智能体团队共享
+
+- 页面入口：登录后位于「观测与治理 → 智能体共享」，hash 路由 `#console/governance/agent-shares`，section id `agent-shares`（`src/components/dashboard/sections/enterprise/agent-shares.tsx`）。管理员（L1 / Dashboard level 3）可新增、修改与取消共享；L2/L3 可见但为只读视图，隐藏全部写操作，仅展示 Controller 过滤后的团队/自有范围共享，后端 403/404 原样提示。
+- 功能：管理员可把企业智能体（现有 Worker `agentKind: worker` 或托管 Agent `agentKind: managed`）共享给一个或多个团队（新增对话框多选团队，逐个 `POST /agent-shares`），权限为 `read`（仅可见）或 `use`（可见 + 可调用）；修改权限调用 `PUT /agent-shares/{kind}/{name}/{team}` 并携带当前 `revision` 做乐观锁，取消共享调用 `DELETE /agent-shares/{kind}/{name}/{team}?revision=<revision>` 且需二次确认；409 冲突提示「刷新后重试」；页面展示共享说明（范围叠加并集且不削弱既有权限、`use` 才可调用、用量计入借用团队并继承最严额度、审计动作 `enterprise_agent_share_create/update/delete`）。
+- 视图：按智能体查看（`GET /agent-shares/{kind}/{name}`）与按团队查看（`GET /teams/{team}/agents`）两个标签页；页面同时展示 `GET /resources` 的 `sharedAgents` 与 Worker 的 `shared`/`permission` 字段，以「团队共享」徽章标明来源。
+- API 客户端集中封装在 `src/lib/agent-shares-api.ts`：Share 对象字段 `agentKind, agentName, team, permission, revision, createdAt, updatedAt`；归一化兼容 camelCase / snake_case 与数组或 `{shares|agentShares|agents|items|data|records}` 包装，过滤缺少必填字段或非法枚举的条目；错误码 400/403/404/409/503 保留后端消息，409 统一补充「请刷新后重试」。
+- 资源/智能体展示联动：`src/components/dashboard/sections/enterprise/shared.tsx` 的 `Resources` 类型补充 `workers[].shared/permission`、`deployTargets`、`sharedAgents`；MCP 工具授权、版本与发布（部署目标）、权限配置（Agent 范围多选）对团队共享来源的智能体标注「团队共享」。
+
 ## 6. 已知限制（与 `docs/design/enterprise.md` 呼应）
 
 - MCP 工具授权、Session 自动弹性、云 VPC / 远程 Agent / 自定义镜像与生产版本发布由 Controller 企业服务执行；页面不再标注「实验能力」。若部署显式使用本地 Mock 适配器（`provider=mock` 或 `AGENTTEAMS_ENTERPRISE_MOCK=1`），页面会按实际 provider / 选项显示 Mock 提示。无 URL 目标的 Endpoint 在未启用 mock 时返回 502。
@@ -178,6 +194,9 @@ npx vitest run \
   src/components/dashboard/sections/enterprise/quotas.test.tsx \
   src/components/dashboard/sections/enterprise/repositories.test.tsx \
   src/components/dashboard/sections/enterprise/permissions.test.tsx \
+  src/components/dashboard/sections/enterprise/agent-shares.test.tsx \
+  src/lib/agent-shares-api.test.ts \
+  'src/app/api/agentteams/enterprise/[...parts]/route.agent-shares.test.ts' \
   src/components/dashboard/sections/workbench/development/git-panel.test.tsx \
   src/components/dashboard/sections/task-usage.test.tsx \
   src/lib/quota-api.test.ts \

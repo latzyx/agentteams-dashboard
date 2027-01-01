@@ -16,7 +16,7 @@ import {
 const allSections = new Set([
   'overview', 'settings', 'chat', 'my-teams', 'tasks', 'artifacts', 'coding-runs', 'my-workbench',
   'resources', 'team-agents', 'workers', 'teams', 'platform-assistant-settings', 'humans', 'skills', 'models',
-  'knowledge', 'audit', 'tools',
+  'knowledge', 'audit', 'tools', 'agent-shares',
 ]);
 const isKnown = (s: string) => allSections.has(s) || s.startsWith('plugin-route:');
 
@@ -65,6 +65,8 @@ describe('hashForSection', () => {
     expect(hashForSection('models')).toBe('console/resources/models');
     expect(hashForSection('knowledge')).toBe('console/resources/knowledge');
     expect(hashForSection('audit')).toBe('console/governance/audit');
+    expect(hashForSection('agent-shares')).toBe('console/governance/agent-shares');
+    expect(resolveHash('console/governance/agent-shares', isKnown)?.section).toBe('agent-shares');
     expect(hashForSection('settings')).toBe('console/system/settings');
     expect(resolveHash('console/system/settings', isKnown)?.section).toBe('settings');
     expect(hashForSection('overview')).toBe('console/system/overview');

@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LoaderCircle, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiUrl, extractErrorDetail } from '@/lib/api-base';
+import type { SharedAgentResource } from '@/lib/agent-shares-api';
 import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,10 +13,13 @@ import { Table, TableBody, TableHead, TableHeader, TableRow, TableCell } from '@
 
 export type Resources = {
   teams: string[];
-  workers: { name: string; published: boolean }[];
+  workers: { name: string; published: boolean; shared?: boolean; permission?: string }[];
   targets: Record<string, string>;
+  deployTargets?: Record<string, string>;
+  mcpServers?: string[];
   wecom: boolean;
   syncIntervalSeconds: number;
+  sharedAgents?: SharedAgentResource[];
 };
 export type Department = { id: number; parentId: number; name: string; order: number };
 export type Endpoint = {
