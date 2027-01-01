@@ -16,8 +16,8 @@ export const workspaceMenus = [
   { id: 'chat', label: '助手', icon: Bot, sections: ['chat', 'platform-assistant-settings'] },
   { id: 'workbench', label: '工作台', icon: Hammer, sections: ['tasks', 'artifacts', 'files', 'coding-runs', 'services'] },
   { id: 'my-teams', label: '团队', icon: Users, sections: ['my-teams'] },
-  { id: 'models', label: '资产中心', icon: Library, sections: ['models', 'tools', 'tool-grants', 'skills', 'knowledge', 'releases', 'remote-agents', 'image-agents', 'hosting', 'repositories'] },
-  { id: 'resources', label: '成员与团队', icon: Users, sections: ['resources', 'workers', 'humans', 'organization', 'teams', 'repositories'] },
+  { id: 'models', label: '资产中心', icon: Library, sections: ['models', 'tools', 'tool-grants', 'skills', 'knowledge', 'repositories', 'releases', 'remote-agents', 'image-agents', 'hosting'] },
+  { id: 'resources', label: '成员与团队', icon: Users, sections: ['resources', 'workers', 'humans', 'teams', 'organization'] },
   { id: 'tracing', label: '观测与治理', icon: Activity, sections: ['plugin-route:monitor-panel/monitor', 'tracing', 'audit', 'quotas', 'permissions', 'agent-shares', 'user-sessions', 'inbound-auth', 'im'] },
 ];
 
