@@ -102,6 +102,7 @@ export const navItems: NavItem[] = [
   { id: 'files', label: '文件', icon: FolderOpen, area: 'workbench', group: 'task-center', legacyGroup: 'resource', minLevel: 2 },
   // 编码执行记录（#146 缺口 2）：编码 CLI 一次性执行记录 + 原始日志（只读）。
   { id: 'coding-runs', label: '编码执行', icon: SquareTerminal, area: 'workbench', group: 'task-center', legacyGroup: 'runtime' },
+  { id: 'solo-dev', label: '一人团队', icon: Sparkles, area: 'workbench', group: 'task-center', legacyGroup: 'runtime', enterprise: true, minLevel: 1 },
 
   // ── 控制台（二级：资源与治理合并） ──
   // 成员管理：Agent、用户、团队独立页面；Manager 设置由平台助手进入。

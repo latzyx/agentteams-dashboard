@@ -22,6 +22,7 @@ describe('Navigation with groups (Workbench IA)', () => {
       'artifacts',
       'files',
       'coding-runs',
+      'solo-dev',
       // Separate member pages; assistant settings has no standalone Manager menu.
       'resources',
       'workers',

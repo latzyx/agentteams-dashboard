@@ -14,7 +14,7 @@ export const OBSERVABILITY_PLUGIN_IDS: readonly string[] = ['monitor-panel'];
 export const workspaceMenus = [
   { id: 'overview', label: '首页', icon: Home, sections: ['overview'] },
   { id: 'chat', label: '助手', icon: Bot, sections: ['chat', 'platform-assistant-settings'] },
-  { id: 'workbench', label: '工作台', icon: Hammer, sections: ['tasks', 'artifacts', 'files', 'coding-runs', 'services'] },
+  { id: 'workbench', label: '工作台', icon: Hammer, sections: ['tasks', 'artifacts', 'files', 'coding-runs', 'solo-dev', 'services'] },
   { id: 'my-teams', label: '团队', icon: Users, sections: ['my-teams'] },
   { id: 'models', label: '资产中心', icon: Library, sections: ['models', 'tools', 'tool-grants', 'skills', 'knowledge', 'repositories', 'releases', 'remote-agents', 'image-agents', 'hosting'] },
   { id: 'resources', label: '成员与团队', icon: Users, sections: ['resources', 'workers', 'humans', 'teams', 'organization'] },
