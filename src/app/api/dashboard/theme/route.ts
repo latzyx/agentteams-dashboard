@@ -27,7 +27,8 @@ export const dynamic = 'force-dynamic';
  * A bare ThemeDefinition object is accepted too (treated as a single theme).
  *
  * Changes require a Dashboard restart (read on request but baked into the
- * deployment), and 404 is returned when nothing is configured.
+ * deployment. When nothing is configured an empty theme list is returned
+ * with 200 so unconfigured deployments do not log a client-side 404 error.
  */
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -60,9 +61,6 @@ export async function GET() {
   const envLocked = process.env.AGENTTEAMS_THEME_LOCKED === 'true';
 
   if (!raw) {
-    if (!envDefault && !envLocked) {
-      return NextResponse.json({ error: 'no theme configuration' }, { status: 404 });
-    }
     return NextResponse.json({ themes: [], defaultTheme: envDefault || null, locked: envLocked });
   }
 

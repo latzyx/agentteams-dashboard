@@ -173,7 +173,7 @@ Dashboard 按以下顺序查找配置（命中即止）：
 | `AGENTTEAMS_DEFAULT_THEME` | 默认主题 id（优先于文件中的 `defaultTheme`） |
 | `AGENTTEAMS_THEME_LOCKED` | `true` 时锁定主题切换 |
 
-企业主题通过 `/api/dashboard/theme` 接口下发；前端启动时拉取并合并。未配置时该接口返回 404，前端回退到内置主题。
+企业主题通过 `/api/dashboard/theme` 接口下发；前端启动时拉取并合并。未配置时该接口返回空主题列表，前端回退到内置主题。
 
 ## 优先级与解析规则
 

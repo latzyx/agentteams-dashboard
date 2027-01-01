@@ -25,11 +25,15 @@ describe('GET /api/dashboard/theme', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it('returns 404 when nothing is configured', async () => {
+  it('returns an empty theme list with 200 when nothing is configured', async () => {
     // Point at an empty dir so the default cwd lookups are bypassed deterministically.
     process.env.AGENTTEAMS_THEME_CONFIG = path.join(dir, 'missing.json');
     const res = await GET();
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.themes).toEqual([]);
+    expect(body.defaultTheme).toBeNull();
+    expect(body.locked).toBe(false);
   });
 
   it('serves themes from a theme.config.json file', async () => {

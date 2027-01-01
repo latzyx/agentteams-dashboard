@@ -148,7 +148,7 @@ Format:
 | `AGENTTEAMS_DEFAULT_THEME` | Default theme id (overrides file `defaultTheme`) |
 | `AGENTTEAMS_THEME_LOCKED` | `true` locks theme switching |
 
-Enterprise themes are served by `/api/dashboard/theme`; the frontend fetches and merges them on boot. The endpoint returns 404 when nothing is configured, and the frontend falls back to built-ins.
+Enterprise themes are served by `/api/dashboard/theme`; the frontend fetches and merges them on boot. The endpoint returns an empty theme list when nothing is configured, and the frontend falls back to built-ins.
 
 ## Resolution rules
 
