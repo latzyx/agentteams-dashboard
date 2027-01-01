@@ -86,6 +86,13 @@ it('explains when the controller has IM disabled', async () => {
   expect(screen.queryByRole('button', { name: '新增通道' })).toBeNull();
 });
 
+it('explains IM disabled when the controller route is not registered (404)', async () => {
+  mockFetch({});
+  view();
+  expect(await screen.findByText('IM 接入功能未启用')).toBeVisible();
+  expect(screen.getByText(/AGENTTEAMS_IM_ENABLED=1/)).toBeVisible();
+});
+
 it('lists channels with health, copies callback URLs and runs health checks', async () => {
   const writeText = vi.fn(async () => {});
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });

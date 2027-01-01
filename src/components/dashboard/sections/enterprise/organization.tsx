@@ -154,7 +154,17 @@ export default function Organization() {
         )
       }
     >
-      {resources.data && !resources.data.wecom && <p>请先在 Controller 配置企业微信自建应用并重启。</p>}
+      {resources.data && !resources.data.wecom && (
+        <div className={panel + ' space-y-2 p-6 text-center'}>
+          <h2 className="font-semibold">尚未配置组织数据同步</h2>
+          <p className={muted}>
+            当前版本通过企业微信通讯录同步组织架构与成员。请在 Controller 配置企业微信自建应用（
+            <code>AGENTTEAMS_WECOM_CORP_ID</code>、<code>AGENTTEAMS_WECOM_AGENT_ID</code>、
+            <code>AGENTTEAMS_WECOM_SECRET</code>）并重启后刷新本页。
+          </p>
+          <p className={muted}>未配置前，成员、团队与授权仍可在「用户」「团队」页面手动管理。</p>
+        </div>
+      )}
       {d && (
         <>
           {d.incomplete || d.syncNotice ? (

@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { api, date, errorText, Form, Grid, muted, Page, panel, row, useData, useRefresh } from './shared';
+import { ApiError } from '@/lib/api-error';
 
 type ImOptions = {
   enabled: boolean;
@@ -589,9 +590,13 @@ export default function IM() {
     toast.success(result.messageId ? `测试消息已发送（${result.messageId}）` : '测试消息已发送');
   };
 
-  if (optionsQuery.data && !optionsQuery.data.enabled) {
+  const optionsUnavailable =
+    optionsQuery.error instanceof ApiError &&
+    (optionsQuery.error.status === 404 || optionsQuery.error.status === 405);
+
+  if (optionsUnavailable || (optionsQuery.data && !optionsQuery.data.enabled)) {
     return (
-      <Page queries={[optionsQuery]}>
+      <Page queries={[]}>
         <div className={panel + ' space-y-2 p-4'}>
           <h2 className="font-semibold">IM 接入功能未启用</h2>
           <p>

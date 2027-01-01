@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LoaderCircle, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiUrl, extractErrorDetail } from '@/lib/api-base';
+import { ApiError } from '@/lib/api-error';
 import type { SharedAgentResource } from '@/lib/agent-shares-api';
 import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import { Button } from '@/components/ui/button';
@@ -68,7 +69,13 @@ export async function api<T = void>(
     headers: { 'X-AgentTeams-Dashboard': '1', 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(await extractErrorDetail(res, '请求失败，请刷新后重试'));
+  if (!res.ok) {
+    const fallback =
+      res.status === 404 || res.status === 405
+        ? `该功能尚未在 Controller 启用或接口不存在（HTTP ${res.status}），请检查部署配置后重启 Controller 再试。`
+        : '请求失败，请刷新后重试';
+    throw new ApiError(await extractErrorDetail(res, fallback), res.status, res.url);
+  }
   return res.status === 204 ? (undefined as T) : res.json();
 }
 
