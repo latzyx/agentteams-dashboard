@@ -33,12 +33,16 @@ const operations: Record<string, RegExp> = {
       shareName +
       '\/agents|tasks\/' +
       taskID +
-      '\/git\/(status|diff))$',
+      '\/git\/(status|diff)|solo-dev\/(overview|requirements|skills|learning|workspace)|solo-dev\/requirements\/' +
+      taskID +
+      ')$',
   ),
   POST: new RegExp(
     '^(organization\/(preview|sync)|session\/token|endpoints\/[a-z0-9-]+(\/v1\/chat\/completions)?|cloud\/vpcs|remote-agents|images|autoscale\/evaluate|im\/messages|quotas\/reconcile|repositories|agent-shares|tasks\/' +
       taskID +
-      '\/git\/(prepare|commit))$',
+      '\/git\/(prepare|commit)|solo-dev\/(requirements|intake|demo)|solo-dev\/requirements\/' +
+      taskID +
+      '\/(step|run|feedback))$',
   ),
   DELETE: new RegExp(
     '^(sessions\/[a-f0-9]{32}|cloud\/vpcs\/[a-zA-Z0-9_-]+|remote-agents\/[a-z0-9-]+|images\/[a-z0-9-]+|im\/channels\/' +

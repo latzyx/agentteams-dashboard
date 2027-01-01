@@ -50,6 +50,7 @@ const SECTION_TO_HASH: Record<string, string> = {
   tasks: 'workbench/tasks',
   artifacts: 'workbench/tasks/artifacts',
   'coding-runs': 'workbench/tasks/coding-runs',
+  'solo-dev': 'workbench/solo-dev',
   resources: 'console/resources',
   'team-agents': 'console/resources/team-agents',
   workers: 'console/resources/workers',
@@ -277,6 +278,7 @@ function resolveLayeredHash(hash: string): ResolvedHash | null {
   // Workbench: space (chat) / tasks (+ artifacts, coding-runs)
   if (segments[0] === 'workbench') {
     if (path === 'workbench/services') return { section: 'services', params };
+    if (path === 'workbench/solo-dev') return { section: 'solo-dev', params };
     if (path === 'workbench/assistant/settings') return { section: 'platform-assistant-settings', params };
     if (segments[1] === 'me') return { section: 'my-workbench' };
     if (segments[1] === 'teams') return { section: 'my-teams', roomId, params };

@@ -212,7 +212,7 @@ export function SoloDevSection() {
                           <span>{sourceLabels[item.source] ?? item.source}</span>
                           <span>·</span>
                           <span>{item.priority}</span>
-                          {item.matchedSkills.map((name) => (
+                          {(item.matchedSkills ?? []).map((name) => (
                             <Badge key={name} variant="secondary" className="text-xs">复用 {name}</Badge>
                           ))}
                         </div>
@@ -253,19 +253,19 @@ export function SoloDevSection() {
                     </div>
                     <div className="flex flex-wrap gap-1.5 text-xs">
                       <Badge variant="secondary">复用 {sk.reuseCount} 次</Badge>
-                      {sk.tags.map((t) => <Badge key={t} variant="outline">{t}</Badge>)}
+                      {(sk.tags ?? []).map((t) => <Badge key={t} variant="outline">{t}</Badge>)}
                     </div>
                     <div className="text-xs text-muted-foreground break-all">存储路径：{sk.path}</div>
                     {sk.lessons.length > 0 && (
                       <div className="rounded-lg bg-amber-500/10 p-2 text-xs">
                         <div className="font-medium">自我学习回写</div>
-                        {sk.lessons.map((lesson) => <div key={lesson}>· {lesson}</div>)}
+                        {(sk.lessons ?? []).map((lesson) => <div key={lesson}>· {lesson}</div>)}
                       </div>
                     )}
                     <details className="text-xs">
                       <summary className="cursor-pointer text-primary">查看执行步骤</summary>
                       <ol className="mt-1 list-decimal space-y-0.5 pl-4">
-                        {sk.steps.map((s) => <li key={s}>{s}</li>)}
+                        {(sk.steps ?? []).map((s) => <li key={s}>{s}</li>)}
                       </ol>
                     </details>
                   </div>
@@ -381,14 +381,14 @@ function RequirementDetail({
       {req.matchedSkills.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <span className="text-muted-foreground">命中可复用技能：</span>
-          {req.matchedSkills.map((name) => <Badge key={name} className="gap-1"><Sparkles className="size-3" />{name}</Badge>)}
+          {(req.matchedSkills ?? []).map((name) => <Badge key={name} className="gap-1"><Sparkles className="size-3" />{name}</Badge>)}
         </div>
       )}
 
       <div>
         <div className="mb-2 font-medium">角色任务拆解</div>
         <ol className="space-y-2">
-          {req.plan.map((step) => (
+          {(req.plan ?? []).map((step) => (
             <li key={step.step} className="rounded-lg border p-2.5 text-xs">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">#{step.step}</Badge>
@@ -397,7 +397,7 @@ function RequirementDetail({
                 {step.skillName && <Badge variant="secondary">{step.skillName}</Badge>}
               </div>
               <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted-foreground">
-                {step.acceptance.map((a) => <li key={a}>{a}</li>)}
+                {(step.acceptance ?? []).map((a) => <li key={a}>{a}</li>)}
               </ul>
             </li>
           ))}
@@ -408,7 +408,7 @@ function RequirementDetail({
         <div>
           <div className="mb-2 font-medium">执行 / 回归 / 自修记录</div>
           <div className="space-y-2">
-            {req.runs.map((run, i) => (
+            {(req.runs ?? []).map((run, i) => (
               <div key={i} className="rounded-lg border p-2.5 text-xs">
                 <div className="flex items-center gap-2">
                   {run.status === 'healed' ? <Wrench className="size-3.5 text-amber-600" />
@@ -420,7 +420,7 @@ function RequirementDetail({
                 </div>
                 {run.fix && <div className="mt-1 text-amber-700 dark:text-amber-300">自修：{run.fix}</div>}
                 <ul className="mt-1 space-y-0.5 pl-1">
-                  {run.checks.map((c) => (
+                  {(run.checks ?? []).map((c) => (
                     <li key={c.name} className={c.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-700 dark:text-red-300'}>
                       {c.ok ? '✓' : '✗'} {c.name}
                     </li>

@@ -329,4 +329,36 @@ describe('enterprise proxy route authorization', () => {
     ).toBe(401);
     expect(upstream).toHaveBeenCalledTimes(1);
   });
+
+  it('proxies solo-dev closed-loop operations for admins and gates member writes', async () => {
+    const admin = sessionCookie('admin', 1);
+    const member = sessionCookie('bob', 2, { kind: 'matrix', token: 'syt_bob' });
+    for (const [method, parts] of [
+      ['GET', ['solo-dev', 'overview']],
+      ['GET', ['solo-dev', 'requirements']],
+      ['GET', ['solo-dev', 'skills']],
+      ['POST', ['solo-dev', 'demo']],
+      ['POST', ['solo-dev', 'requirements', 'req-1', 'run']],
+      ['POST', ['solo-dev', 'requirements', 'req-1', 'feedback']],
+    ] as const) {
+      upstream.mockResolvedValueOnce(Response.json({ ok: true }));
+      const handler = method === 'GET' ? GET : POST;
+      const res = await handler(
+        req(parts.join('/'), {
+          method,
+          cookie: admin,
+          headers: sameOrigin,
+          ...(method === 'POST' ? { body: '{}' } : {}),
+        }),
+        ctx(...parts),
+      );
+      expect(res.status).toBe(200);
+    }
+    expect(
+      (await GET(req('solo-dev/overview', { cookie: member, headers: sameOrigin }), ctx('solo-dev', 'overview'))).status,
+    ).toBe(403);
+    expect(
+      (await POST(req('solo-dev/demo', { method: 'POST', cookie: member, headers: sameOrigin, body: '{}' }), ctx('solo-dev', 'demo'))).status,
+    ).toBe(403);
+  });
 });
