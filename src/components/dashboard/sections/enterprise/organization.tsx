@@ -26,6 +26,7 @@ import {
   useData,
   useRefresh,
 } from './shared';
+import SyncSources from './sync-sources';
 
 type Rule = { departmentId: number; teams?: string[]; workers?: string[]; permissionLevel?: number };
 type Member = Rule & {
@@ -36,6 +37,7 @@ type Member = Rule & {
   phase?: string;
   active: boolean;
   leader: boolean;
+  sourceId?: string;
 };
 type Directory = {
   departments: Department[];
@@ -77,7 +79,10 @@ const status = (m: Member) =>
 
 export default function Organization() {
   const resources = useData<Resources>('resources');
-  const org = useData<Directory>('organization', !!resources.data?.wecom);
+  // The organization page shows the merged directory: WeCom legacy sync OR
+  // any configured multi-source sync source unlocks it.
+  const hasOrgData = !!resources.data?.wecom || (resources.data?.syncSources ?? 0) > 0;
+  const org = useData<Directory>('organization', hasOrgData);
   const [dept, setDept] = useState(0),
     [page, setPage] = useState(0);
   const [nested, setNested] = useState(false),
@@ -154,17 +159,18 @@ export default function Organization() {
         )
       }
     >
-      {resources.data && !resources.data.wecom && (
+      {resources.data && !hasOrgData && (
         <div className={panel + ' space-y-2 p-6 text-center'}>
           <h2 className="font-semibold">尚未配置组织数据同步</h2>
           <p className={muted}>
-            当前版本通过企业微信通讯录同步组织架构与成员。请在 Controller 配置企业微信自建应用（
+            可在下方「数据同步源」配置企业微信、数据库或 API 同步，也可以在 Controller 配置企业微信自建应用（
             <code>AGENTTEAMS_WECOM_CORP_ID</code>、<code>AGENTTEAMS_WECOM_AGENT_ID</code>、
             <code>AGENTTEAMS_WECOM_SECRET</code>）并重启后刷新本页。
           </p>
           <p className={muted}>未配置前，成员、团队与授权仍可在「用户」「团队」页面手动管理。</p>
         </div>
       )}
+      {resources.data && <SyncSources resources={resources.data} />}
       {d && (
         <>
           {d.incomplete || d.syncNotice ? (
@@ -272,10 +278,10 @@ export default function Organization() {
           </div>
           <div className={spread + ' text-muted-foreground'}>
             <span>
-              企业微信 · {date(d.syncedAt)} ·{' '}
-              {resources.data?.syncIntervalSeconds
+              {resources.data?.wecom ? '企业微信' : '多源同步'} · {date(d.syncedAt)} ·{' '}
+              {resources.data?.syncIntervalSeconds && resources.data.wecom
                 ? '每 ' + Math.round(resources.data.syncIntervalSeconds / 60) + ' 分钟同步'
-                : '手动同步'}
+                : '手动或按同步源配置定时同步'}
             </span>
             <span>
               {tree.length} 个部门 · {active.length} 人在职 · {members.length - active.length} 人已停用
@@ -288,7 +294,8 @@ export default function Organization() {
           <Grid
             headers={['成员信息', '详情']}
             rows={[
-              ['企业微信账号', detail.userId],
+              ['来源', detail.sourceId ? '同步源 ' + detail.sourceId : '企业微信'],
+              ['账号', detail.userId],
               ['主部门', byId.get(detail.departmentId)?.path ?? '已移除'],
               ['职位', detail.position || '—'],
               ['主部门负责人', detail.leader ? '是' : '否'],

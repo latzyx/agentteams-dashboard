@@ -13,6 +13,7 @@ const repoName = '[a-z0-9][a-z0-9._-]{0,62}';
 const taskID = '[A-Za-z0-9][A-Za-z0-9._-]{0,127}';
 const shareName = '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?';
 const shareKind = '(worker|managed)';
+const syncSourceID = '[a-z0-9]([a-z0-9-]{0,63}[a-z0-9])?';
 const operations: Record<string, RegExp> = {
   GET: new RegExp(
     '^(me|organization|resources|sessions|autoscale|endpoints|cloud|cloud\/vpcs\/[a-zA-Z0-9_-]+\/connectivity|remote-agents|images|mcp|mcp\/[a-z0-9-]+\/tools|im\/options|im\/channels|im\/channels\/' +
@@ -35,10 +36,16 @@ const operations: Record<string, RegExp> = {
       taskID +
       '\/git\/(status|diff)|solo-dev\/(overview|requirements|skills|learning|workspace)|solo-dev\/requirements\/' +
       taskID +
-      ')$',
+      '|sync-sources|sync-sources\/' +
+      syncSourceID +
+      '|sync-sources\/' +
+      syncSourceID +
+      '\/runs)$',
   ),
   POST: new RegExp(
-    '^(organization\/(preview|sync)|session\/token|endpoints\/[a-z0-9-]+(\/v1\/chat\/completions)?|cloud\/vpcs|remote-agents|images|autoscale\/evaluate|im\/messages|quotas\/reconcile|repositories|agent-shares|tasks\/' +
+    '^(organization\/(preview|sync)|session\/token|endpoints\/[a-z0-9-]+(\/v1\/chat\/completions)?|cloud\/vpcs|remote-agents|images|autoscale\/evaluate|im\/messages|quotas\/reconcile|repositories|agent-shares|sync-sources|sync-sources\/' +
+      syncSourceID +
+      '\/(sync|preview)|tasks\/' +
       taskID +
       '\/git\/(prepare|commit)|solo-dev\/(requirements|intake|demo)|solo-dev\/requirements\/' +
       taskID +
@@ -55,6 +62,8 @@ const operations: Record<string, RegExp> = {
       shareName +
       '\/' +
       shareName +
+      '|sync-sources\/' +
+      syncSourceID +
       ')$',
   ),
   PUT: new RegExp(
@@ -72,6 +81,8 @@ const operations: Record<string, RegExp> = {
       shareName +
       '\/' +
       shareName +
+      '|sync-sources\/' +
+      syncSourceID +
       ')$',
   ),
 };

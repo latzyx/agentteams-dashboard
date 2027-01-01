@@ -19,6 +19,7 @@ export type Resources = {
   deployTargets?: Record<string, string>;
   mcpServers?: string[];
   wecom: boolean;
+  syncSources?: number;
   syncIntervalSeconds: number;
   sharedAgents?: SharedAgentResource[];
 };
