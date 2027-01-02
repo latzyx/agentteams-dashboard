@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import {
   sourceLabels, statusLabels, timelineActionLabels,
@@ -78,14 +79,16 @@ export function TicketDetail({
   const open = req.status !== 'done' && req.status !== 'needs_human';
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_17rem]">
       {/* 主栏：工单内容、环境进度与交互记录（GitHub issue / Linear 详情页结构） */}
       <div className="min-w-0 space-y-4">
         <section className={`${panel} space-y-3 p-5`}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-semibold tracking-tight">{req.title}</h2>
+                <SheetTitle asChild>
+                  <h2 className="text-lg font-semibold tracking-tight">{req.title}</h2>
+                </SheetTitle>
                 <StatusPill status={req.status} label={statusLabels[req.status]} />
               </div>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">

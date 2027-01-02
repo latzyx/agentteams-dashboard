@@ -163,7 +163,7 @@ function view() {
 }
 
 async function selectTab(name: RegExp) {
-  fireEvent.mouseDown(await screen.findByRole('tab', { name }), { button: 0 });
+  fireEvent.click(await screen.findByRole('button', { name }));
 }
 
 function clickGlobalConfig() {
@@ -264,20 +264,19 @@ describe('一人开发团队页面', () => {
     expect(await screen.findByText('工单环境流水线')).toBeInTheDocument();
   });
 
-  it('多系统：下拉切换系统后按路径寻址整页刷新', async () => {
+  it('多系统：侧栏系统列表可直接切换并按路径寻址整页刷新', async () => {
     mockApi();
     view();
     await screen.findByText('工单清单 (1)');
     expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/overview/'))).toBe(true);
     expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/'))).toBe(false);
 
-    const systemSelect = await screen.findByLabelText('选择系统');
-    expect(systemSelect).toHaveValue('');
-    expect(within(systemSelect).getByRole('option', { name: '默认系统' })).toBeInTheDocument();
-    expect(within(systemSelect).getByRole('option', { name: 'web · web' })).toBeInTheDocument();
-    expect(within(systemSelect).getByRole('option', { name: 'ops · ops' })).toBeInTheDocument();
+    const systems = screen.getByRole('navigation', { name: '系统列表' });
+    expect(within(systems).getByRole('button', { name: '系统 默认系统' })).toBeInTheDocument();
+    expect(within(systems).getByRole('button', { name: '系统 web' })).toBeInTheDocument();
+    expect(within(systems).getByRole('button', { name: '系统 ops' })).toBeInTheDocument();
 
-    fireEvent.change(systemSelect, { target: { value: 'web' } });
+    fireEvent.click(within(systems).getByRole('button', { name: '系统 web' }));
     await waitFor(() =>
       expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/overview/'))).toBe(true),
     );
@@ -317,7 +316,7 @@ describe('一人开发团队页面', () => {
     expect(screen.queryByRole('heading', { name: '为表单增加必填项校验' })).not.toBeInTheDocument();
     fireEvent.click(row);
     expect(await screen.findByRole('heading', { name: '为表单增加必填项校验' })).toBeInTheDocument();
-    expect(screen.getByText('环境与发布')).toBeInTheDocument();
+    expect(screen.getAllByText('环境与发布').length).toBeGreaterThan(0);
     expect(screen.getByText('云盘工作区（无需 Git）')).toBeInTheDocument();
     expect(screen.getByText('基线环境')).toBeInTheDocument();
     expect(screen.getByText('沙箱开发测试')).toBeInTheDocument();
@@ -474,6 +473,26 @@ describe('一人开发团队页面', () => {
     });
     await waitFor(() => expect(screen.getByLabelText('执行层')).toHaveValue('embedded'));
     expect(screen.getByLabelText('技能精炼提案器')).toHaveValue('heuristic');
+  });
+
+  it('看板视图：按阶段分列展示工单，行内快捷推进无需打开详情', async () => {
+    mockApi();
+    requirementsData = [
+      { ...req, id: 'req-plan', title: '待入沙箱工单', status: 'planned', timeline: [] },
+      { ...req, id: 'req-done', title: '已沉淀工单', status: 'done' },
+    ];
+    view();
+    await screen.findByText('工单清单 (2)');
+    fireEvent.click(screen.getByRole('button', { name: '看板' }));
+    const board = await screen.findByRole('region', { name: '工单看板' });
+    expect(within(board).getByText('待入沙箱')).toBeInTheDocument();
+    expect(within(board).getByText('沙箱中')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '工单 待入沙箱工单' })).toBeInTheDocument();
+    expect(screen.queryByText('共 2 个工单')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '推进工单 待入沙箱工单' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.includes('/requirements/req-plan/step'))).toBe(true));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('运行配置：展示降级告警，harness 缺适配器提交前提示，409 显示并发冲突', async () => {
