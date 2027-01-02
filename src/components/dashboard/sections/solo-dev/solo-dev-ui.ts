@@ -1,9 +1,15 @@
 import type { RequirementStatus, SoloRequirement } from '@/lib/solo-dev-api';
 
-export const panel = 'min-w-0 rounded-xl border bg-card text-card-foreground';
-export const muted = 'text-sm text-muted-foreground';
+// 卡片 / 排版 token 与企业级页面共用同一份定义（../enterprise/shared），
+// solo-dev 子面板不再各自维护一套 className。
+export { muted, panel, row, spread } from '../enterprise/shared';
 export const sectionHead = 'flex flex-wrap items-start justify-between gap-2';
-export const spread = 'flex flex-wrap items-center justify-between gap-2';
+/** 面板头部：标题 + 右侧操作，底部细分隔线（与 enterprise panel 配套）。 */
+export const panelHead = 'flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3';
+/** 轻量标签 / 元信息 chip（标签、编号、分支等），统一圆角、底色与字号。 */
+export const chip = 'inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground';
+/** 表格/列表中的辅助说明文字。 */
+export const meta = 'text-xs text-muted-foreground';
 
 /** 格式化时间；Go 零值时间（0001-01-01）与非法值一律视为未设置。 */
 export function formatTime(value?: string): string {

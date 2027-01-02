@@ -13,7 +13,7 @@ import {
   soloDevApi, soloDevError,
   type SoloConfigInput, type SoloConfigView,
 } from '@/lib/solo-dev-api';
-import { formatTime, hasValidTime, panel } from './solo-dev-ui';
+import { chip, formatTime, hasValidTime, panel } from './solo-dev-ui';
 
 const emptyConfigForm: SoloConfigInput = {
   execLayer: '', execRoot: '', execRuntime: '', execAdapter: '', refineAdapter: '',
@@ -161,7 +161,7 @@ export function RuntimeConfigPanel() {
                 <div key={field.key} className="grid gap-1 p-3 sm:grid-cols-[10rem_minmax(0,1fr)_auto] sm:items-center">
                   <div>
                     <div className="text-muted-foreground">{field.label}</div>
-                    <div className="text-[11px] text-muted-foreground/80">{field.hint}</div>
+                    <div className="text-xs text-muted-foreground">{field.hint}</div>
                   </div>
                   <span className="break-all font-mono text-xs">{effective?.[field.key] || '未设置'}</span>
                   <span className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -169,7 +169,7 @@ export function RuntimeConfigPanel() {
                       {configSourceLabels[sources[field.key]] ?? sources[field.key] ?? '—'}
                     </span>
                     {envNames[field.key] && (
-                      <code className="rounded bg-muted px-1 py-0.5 text-[11px]">{envNames[field.key]}</code>
+                      <code className={chip}>{envNames[field.key]}</code>
                     )}
                   </span>
                 </div>

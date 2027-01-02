@@ -124,7 +124,7 @@ export const pageDescriptions: Record<string, string> = {
   tasks: '按状态跟进任务，查看子任务、依赖和协作房间。',
   artifacts: '浏览、预览和下载项目任务的交付文件。',
   'coding-runs': '查看编码执行记录、结果和原始日志。',
-  'solo-dev': '一人开发团队闭环：接收需求、自动拆解、维护系统、沉淀技能并自我学习复用。',
+  'solo-dev': '一人团队：按系统管理工单；默认云盘工作区（无需 Git），按需获取环境到沙箱开发测试，发布 UAT 验收后沉淀技能。',
   models: '管理模型连接、AI 路由、访问凭证和限流策略。',
   tools: '登记和验证 MCP 服务，管理 Agent 的使用授权。',
   skills: '查看、上传和分发工作区技能。',

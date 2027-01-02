@@ -254,7 +254,7 @@ export function SystemEnvironmentPanel({
           <dl className="divide-y text-xs">
             <div className="flex items-start justify-between gap-3 px-4 py-2.5">
               <dt className="shrink-0 text-muted-foreground">存储位置</dt>
-              <dd className="break-all text-right font-mono text-[11px]">{stateKey}</dd>
+              <dd className="break-all text-right font-mono text-xs">{stateKey}</dd>
             </div>
             <div className="flex items-start justify-between gap-3 px-4 py-2.5">
               <dt className="shrink-0 text-muted-foreground">工作区文件</dt>
@@ -266,7 +266,7 @@ export function SystemEnvironmentPanel({
             </div>
             <div className="flex items-start justify-between gap-3 px-4 py-2.5">
               <dt className="shrink-0 text-muted-foreground">当前执行层</dt>
-              <dd className="text-right font-mono text-[11px]">{effectiveLayer || 'embedded'}</dd>
+              <dd className="text-right font-mono text-xs">{effectiveLayer || 'embedded'}</dd>
             </div>
           </dl>
           {workspace.error && (
@@ -283,8 +283,8 @@ export function SystemEnvironmentPanel({
                 <div className="max-h-60 space-y-1.5 overflow-auto border-t p-3">
                   {fileList.map((f) => (
                     <details key={f.path} className="rounded border px-2 py-1.5">
-                      <summary className="cursor-pointer font-mono text-[11px]">{f.path.replace('solodev/workspace/', '')}</summary>
-                      <pre className="mt-2 max-h-40 overflow-auto whitespace-break-spaces font-mono text-[11px] text-muted-foreground">{f.content}</pre>
+                      <summary className="cursor-pointer font-mono text-xs">{f.path.replace('solodev/workspace/', '')}</summary>
+                      <pre className="mt-2 max-h-40 overflow-auto whitespace-break-spaces font-mono text-xs text-muted-foreground">{f.content}</pre>
                     </details>
                   ))}
                 </div>
@@ -342,11 +342,11 @@ export function SystemEnvironmentPanel({
               </div>
               <div className="flex items-start justify-between gap-3 px-4 py-2.5">
                 <dt className="shrink-0 text-muted-foreground">基线分支</dt>
-                <dd className="text-right font-mono text-[11px]">{execution.baseBranch || 'main'}</dd>
+                <dd className="text-right font-mono text-xs">{execution.baseBranch || 'main'}</dd>
               </div>
               <div className="flex items-start justify-between gap-3 px-4 py-2.5">
                 <dt className="shrink-0 text-muted-foreground">沙箱分支约定</dt>
-                <dd className="break-all text-right font-mono text-[11px]">solodev/{project || 'default'}/&lt;工单ID&gt;</dd>
+                <dd className="break-all text-right font-mono text-xs">solodev/{project || 'default'}/&lt;工单ID&gt;</dd>
               </div>
             </dl>
           )}
@@ -354,7 +354,7 @@ export function SystemEnvironmentPanel({
             <div className="p-4 pt-3">
               <div className="space-y-2 rounded-lg border border-status-waiting/25 bg-status-waiting/10 p-3 text-xs text-status-waiting">
                 <p className="leading-relaxed">
-                  Git 沙箱未启用：当前全局执行层为 <code className="rounded bg-black/5 px-1 font-mono">{effectiveLayer || '未设置'}</code>。
+                  Git 沙箱未启用：当前全局执行层为 <code className="rounded bg-muted px-1 font-mono">{effectiveLayer || '未设置'}</code>。
                   连接 Git 仓库前需先在运行配置中启用 git-sandbox 并设置根目录；未启用时继续使用云盘工作区。
                 </p>
                 <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={onOpenGlobalConfig}>

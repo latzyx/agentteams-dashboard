@@ -14,7 +14,7 @@ import {
 } from '@/lib/solo-dev-api';
 import { StatusPill } from './status-pill';
 import {
-  formatTime, LIFECYCLE_STEPS, lifecycleIndex, muted, nextActionLabel, panel,
+  chip, formatTime, LIFECYCLE_STEPS, lifecycleIndex, muted, nextActionLabel, panel, panelHead,
 } from './solo-dev-ui';
 
 function timelineTone(action: string): string {
@@ -115,7 +115,7 @@ export function TicketDetail({
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <span className="text-muted-foreground">命中可复用技能：</span>
               {(req.matchedSkills ?? []).map((name) => (
-                <span key={name} className="inline-flex items-center gap-1 rounded-full bg-status-done/10 px-2 py-0.5 text-[11px] text-status-done">
+                <span key={name} className="inline-flex items-center gap-1 rounded-full bg-status-done/10 px-2 py-0.5 text-xs text-status-done">
                   <Sparkles className="size-3" />{name}
                 </span>
               ))}
@@ -145,7 +145,7 @@ export function TicketDetail({
                   }`}
                 >
                   <div className="flex items-center gap-1.5 text-xs font-medium">
-                    <span className={`flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] ${
+                    <span className={`flex size-4 shrink-0 items-center justify-center rounded-full text-xs ${
                       current ? 'bg-primary text-primary-foreground'
                         : reached ? 'bg-status-done/15 text-status-done' : 'bg-muted text-muted-foreground'
                     }`}>
@@ -153,7 +153,7 @@ export function TicketDetail({
                     </span>
                     <span>{step.label}</span>
                   </div>
-                  <div className="mt-1 pl-5 text-[11px] leading-4 text-muted-foreground">{step.hint}</div>
+                  <div className="mt-1 pl-5 text-xs leading-4 text-muted-foreground">{step.hint}</div>
                 </li>
               );
             })}
@@ -186,8 +186,8 @@ export function TicketDetail({
                     <span className={`font-medium ${timelineTone(event.action)}`}>
                       {timelineActionLabels[event.action] ?? event.action}
                     </span>
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{event.actor || '系统'}</span>
-                    <span className="ml-auto text-[11px] tabular-nums text-muted-foreground">{formatTime(event.at)}</span>
+                    <span className={chip}>{event.actor || '系统'}</span>
+                    <span className="ml-auto text-xs tabular-nums text-muted-foreground">{formatTime(event.at)}</span>
                   </div>
                   {event.detail && (
                     <div className="mt-1 leading-relaxed whitespace-pre-wrap break-words text-muted-foreground">{event.detail}</div>
@@ -205,10 +205,10 @@ export function TicketDetail({
               {(req.plan ?? []).map((step) => (
                 <li key={step.step} className="rounded-lg border p-3 text-xs">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="flex size-5 items-center justify-center rounded-full bg-muted text-[10px] tabular-nums text-muted-foreground">{step.step}</span>
+                    <span className="flex size-5 items-center justify-center rounded-full bg-muted text-xs tabular-nums text-muted-foreground">{step.step}</span>
                     <span className="font-medium">{step.role}</span>
                     <span className="text-muted-foreground">· {step.title}</span>
-                    {step.skillName && <Badge variant="secondary" className="text-[10px]">{step.skillName}</Badge>}
+                    {step.skillName && <Badge variant="secondary" className="text-xs">{step.skillName}</Badge>}
                   </div>
                   {(step.acceptance ?? []).length > 0 && (
                     <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-muted-foreground">
@@ -232,8 +232,8 @@ export function TicketDetail({
                       : run.status === 'ok' ? <CheckCircle2 className="size-3.5 text-status-done" />
                         : <CircleAlert className="size-3.5 text-status-failed" />}
                     <span className="font-medium">{run.stage}</span>
-                    <Badge variant="outline" className="text-[10px]">{run.status}</Badge>
-                    <span className="ml-auto text-[11px] tabular-nums text-muted-foreground">{formatTime(run.at)}</span>
+                    <Badge variant="outline" className="text-xs">{run.status}</Badge>
+                    <span className="ml-auto text-xs tabular-nums text-muted-foreground">{formatTime(run.at)}</span>
                   </div>
                   {run.fix && <div className="mt-1 text-status-waiting">自修：{run.fix}</div>}
                   <ul className="mt-1.5 space-y-0.5 pl-1">
@@ -253,30 +253,38 @@ export function TicketDetail({
 
       {/* 侧栏：操作、属性、运行会话与验收反馈 */}
       <aside className="space-y-4 xl:sticky xl:top-4 xl:self-start">
-        <section className={`${panel} space-y-2.5 p-4`} aria-label="工单操作">
-          <div className="text-xs font-semibold text-muted-foreground">操作</div>
-          {open ? (
-            <>
-              <Button size="sm" className="w-full" disabled={busy} onClick={onRun}>
-                {busy ? <LoaderCircle className="animate-spin" /> : <Play />} 一键自动流转
-              </Button>
-              <Button size="sm" variant="outline" className="w-full" disabled={busy} onClick={onStep}>
-                {nextActionLabel(req.status)}
-              </Button>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                云盘基线 → 获取环境到沙箱开发 → 沙箱测试 → 发布 UAT → 验收沉淀；失败自动自修（最多 2 次），耗尽转人工。
+        <section className={panel} aria-label="工单操作">
+          <div className={`${panelHead} py-2.5`}>
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+              <Play className="size-3.5" /> 操作
+            </span>
+          </div>
+          <div className="space-y-2.5 p-4">
+            {open ? (
+              <>
+                <Button size="sm" className="w-full" disabled={busy} onClick={onRun}>
+                  {busy ? <LoaderCircle className="animate-spin" /> : <Play />} 一键自动流转
+                </Button>
+                <Button size="sm" variant="outline" className="w-full" disabled={busy} onClick={onStep}>
+                  {nextActionLabel(req.status)}
+                </Button>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  云盘基线 → 获取环境到沙箱开发 → 沙箱测试 → 发布 UAT → 验收沉淀；失败自动自修（最多 2 次），耗尽转人工。
+                </p>
+              </>
+            ) : (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {req.status === 'done' ? '工单已验收沉淀，可提交验收反馈继续优化技能。' : '已达自修上限，等待人工处理。'}
               </p>
-            </>
-          ) : (
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              {req.status === 'done' ? '工单已验收沉淀，可提交验收反馈继续优化技能。' : '已达自修上限，等待人工处理。'}
-            </p>
-          )}
+            )}
+          </div>
         </section>
 
-        <section className={`${panel} space-y-2 p-4`} aria-label="工单属性">
-          <div className="text-xs font-semibold text-muted-foreground">属性</div>
-          <dl className="space-y-2 text-xs">
+        <section className={panel} aria-label="工单属性">
+          <div className={`${panelHead} py-2.5`}>
+            <span className="text-xs font-semibold text-muted-foreground">属性</span>
+          </div>
+          <dl className="space-y-2 p-4 text-xs">
             <div className="flex items-center justify-between gap-2">
               <dt className="text-muted-foreground">状态</dt>
               <dd><StatusPill status={req.status} label={statusLabels[req.status]} /></dd>
@@ -295,14 +303,14 @@ export function TicketDetail({
             </div>
             <div className="flex items-start justify-between gap-2">
               <dt className="text-muted-foreground">编号</dt>
-              <dd className="break-all text-right font-mono text-[11px]">{req.id}</dd>
+              <dd className="break-all text-right font-mono text-xs">{req.id}</dd>
             </div>
             {(req.tags ?? []).length > 0 && (
               <div className="space-y-1 pt-0.5">
                 <dt className="text-muted-foreground">标签</dt>
                 <dd className="flex flex-wrap gap-1">
                   {(req.tags ?? []).map((t) => (
-                    <span key={t} className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{t}</span>
+                    <span key={t} className={chip}>{t}</span>
                   ))}
                 </dd>
               </div>
@@ -310,11 +318,14 @@ export function TicketDetail({
           </dl>
         </section>
 
-        <section className={`${panel} space-y-2.5 p-4`} aria-label="运行会话">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-            <GitBranch className="size-3.5" /> 运行会话
+        <section className={panel} aria-label="运行会话">
+          <div className={`${panelHead} py-2.5`}>
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+              <GitBranch className="size-3.5" /> 运行会话
+            </span>
           </div>
-          {req.session ? (
+          <div className="p-4">
+            {req.session ? (
             <dl className="space-y-2 text-xs">
               <div className="flex items-start justify-between gap-2">
                 <dt className="text-muted-foreground">分支</dt>
@@ -344,21 +355,23 @@ export function TicketDetail({
               )}
             </dl>
           ) : (
-            <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
               <Activity className="mt-0.5 size-3.5 shrink-0" />
               尚未打开执行会话（云盘工作区模式不会创建 Git 分支与沙箱）。
             </p>
           )}
+          </div>
         </section>
 
         {req.status === 'done' && (
-          <form onSubmit={submitFeedback} className={`${panel} space-y-3 p-4`} aria-label="验收反馈">
-            <div className="space-y-1">
-              <div className="text-xs font-semibold text-muted-foreground">验收反馈</div>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                评分 ≤ 3 或填写纠正意见时，会把教训回写到「{req.skillName}」的 SKILL.md 并递增版本。
-              </p>
+          <form onSubmit={submitFeedback} className={panel} aria-label="验收反馈">
+            <div className={`${panelHead} py-2.5`}>
+              <span className="text-xs font-semibold text-muted-foreground">验收反馈</span>
             </div>
+            <div className="space-y-3 p-4">
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              评分 ≤ 3 或填写纠正意见时，会把教训回写到「{req.skillName}」的 SKILL.md 并递增版本。
+            </p>
             <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="满意度评分">
               {[1, 2, 3, 4, 5].map((n) => (
                 <button
@@ -390,6 +403,7 @@ export function TicketDetail({
             <Button type="submit" size="sm" className="w-full" disabled={feedbackBusy}>
               {feedbackBusy ? <LoaderCircle className="animate-spin" /> : null} 提交反馈
             </Button>
+            </div>
           </form>
         )}
       </aside>

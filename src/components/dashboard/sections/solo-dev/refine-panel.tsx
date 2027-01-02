@@ -15,7 +15,7 @@ import {
   type RefineExperiment, type RefineOutcome, type SoloRequirement,
 } from '@/lib/solo-dev-api';
 import { StatusPill } from './status-pill';
-import { formatTime, panel, sectionHead } from './solo-dev-ui';
+import { chip, formatTime, panel, sectionHead } from './solo-dev-ui';
 
 function OutcomeBlock({ label, outcome }: { label: string; outcome?: RefineOutcome | null }) {
   if (!outcome) {
@@ -113,7 +113,7 @@ function ExperimentCard({
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium break-all">{exp.skillName}</span>
             <StatusPill status={exp.status} label={refineStatusLabels[exp.status] ?? exp.status} />
-            <code className="rounded bg-muted px-1 py-0.5 text-[11px]">{exp.id}</code>
+            <code className={chip}>{exp.id}</code>
           </div>
           <div className="text-xs text-muted-foreground">
             基线工单：{baseReq ? baseReq.title : exp.baseRequirementId}
@@ -131,9 +131,9 @@ function ExperimentCard({
         <div className="space-y-1 rounded-lg border bg-muted/30 p-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-1.5 font-medium">
             候选技能编辑
-            <Badge variant="secondary" className="text-[10px]">{exp.edit.skillName}</Badge>
-            {exp.edit.source && <Badge variant="outline" className="text-[10px]">来源：{exp.edit.source}</Badge>}
-            {exp.edit.confidence && <Badge variant="outline" className="text-[10px]">置信度：{exp.edit.confidence}</Badge>}
+            <Badge variant="secondary" className="text-xs">{exp.edit.skillName}</Badge>
+            {exp.edit.source && <Badge variant="outline" className="text-xs">来源：{exp.edit.source}</Badge>}
+            {exp.edit.confidence && <Badge variant="outline" className="text-xs">置信度：{exp.edit.confidence}</Badge>}
           </div>
           <div>经验教训：{exp.edit.lesson}</div>
           {exp.edit.cue && <div>适用线索：{exp.edit.cue}</div>}
@@ -288,7 +288,7 @@ export function RefinePanel({
       <div className={sectionHead}>
         <div>
           <div className="flex items-center gap-1.5 font-medium">
-            <FlaskConical className="size-4 text-primary" /> 技能精炼实验（{experiments.length}）
+            <FlaskConical className="size-4 text-muted-foreground" /> 技能精炼实验（{experiments.length}）
           </div>
           <p className="text-xs text-muted-foreground">
             用真实工单跑 A/B 探针（base 不带编辑 / edit 带候选编辑）对比技能效果，证据来自闭环自身交付判定；采纳永远需要管理员人工审核。

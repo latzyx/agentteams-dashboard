@@ -32,7 +32,7 @@ import { StatusPill } from './status-pill';
 import { SystemEnvironmentPanel } from './system-environment-panel';
 import { TicketDetail } from './ticket-detail';
 import {
-  countStages, formatTime, matchStage, muted, panel, STAGE_FILTERS, type StageID,
+  chip, countStages, formatTime, matchStage, meta, muted, panel, panelHead, STAGE_FILTERS, type StageID,
 } from './solo-dev-ui';
 
 const ACTIVE_STATUSES: RequirementStatus[] = ['intake', 'planned', 'working', 'verifying', 'delivered'];
@@ -132,6 +132,17 @@ export function SoloDevSection() {
 
   const refreshAll = () => client.invalidateQueries({ queryKey: ['solo-dev'] });
 
+  // 用写接口返回的工单即时回填列表缓存：切换详情/推进状态无需等列表重新拉取，
+  // 同时仍 invalidate 全量刷新概览与统计，保证与后端口径一致。
+  const cacheRequirement = (projectKey: string, req: SoloRequirement) => {
+    client.setQueryData<SoloRequirement[]>(['solo-dev', 'requirements', projectKey], (prev) => {
+      if (!prev) return [req];
+      return prev.some((r) => r.id === req.id)
+        ? prev.map((r) => (r.id === req.id ? req : r))
+        : [req, ...prev];
+    });
+  };
+
   const openTicket = (id: string) => {
     setViewMode('systems');
     setSelectedId(id);
@@ -168,9 +179,9 @@ export function SoloDevSection() {
 
   const demo = useMutation({
     mutationFn: () => soloDevApi.demo(project),
-    onSuccess: (res) => {
+    onSuccess: async (res) => {
+      await refreshAll();
       openTicket(res.secondRequirementId);
-      refreshAll();
       toast.success(`演示闭环完成：沉淀 ${res.skillName} v${res.skillVersion}，复用 ${res.reuseCount} 次`);
     },
     onError: (err) => toast.error(soloDevError(err)),
@@ -181,6 +192,7 @@ export function SoloDevSection() {
     onSuccess: (req) => {
       setImError('');
       setImText('');
+      cacheRequirement(project, req);
       openTicket(req.id);
       refreshAll();
       toast.success(`IM 工单已接入：${req.title}`);
@@ -190,14 +202,18 @@ export function SoloDevSection() {
 
   const step = useMutation({
     mutationFn: () => soloDevApi.step(selectedId, project),
-    onSuccess: refreshAll,
+    onSuccess: (req) => {
+      cacheRequirement(project, req);
+      refreshAll();
+    },
     onError: (err) => toast.error(soloDevError(err)),
   });
   const run = useMutation({
     mutationFn: () => soloDevApi.run(selectedId, project),
     onSuccess: (req) => {
+      cacheRequirement(project, req);
       refreshAll();
-      toast.success(req.status === 'needs_human' ? '自修已达上限，需要人工介入' : `工单已推进至「${statusLabels[req.status]}」`);
+      toast.success(req.status === 'needs_human' ? '自修已达上限，需要人工介入' : `工单已推进至「${statusLabels[req.status] ?? req.status}」`);
     },
     onError: (err) => toast.error(soloDevError(err)),
   });
@@ -264,6 +280,7 @@ export function SoloDevSection() {
         { title: sysTitle.trim(), body: sysBody.trim(), priority: sysPriority, tags: parseTags('', sysTitle.trim()) },
         name,
       );
+      cacheRequirement(name, req);
       setProject(name);
       openTicket(req.id);
       setActiveTab('tickets');
@@ -282,6 +299,7 @@ export function SoloDevSection() {
         { title: createTitle.trim(), body: createBody.trim(), priority: createPriority, tags: parseTags(createTags, createTitle.trim()) },
         project,
       );
+      cacheRequirement(project, req);
       setCreateOpen(false);
       openTicket(req.id);
       refreshAll();
@@ -326,12 +344,13 @@ export function SoloDevSection() {
                 </option>
               ))}
             </NativeSelect>
-            <Badge variant="outline" className="gap-1 font-normal text-muted-foreground">
-              <Cloud className="size-3" /> 云盘工作区
-            </Badge>
-            {execution && (
+            {execution ? (
               <Badge variant="outline" className="gap-1 font-normal text-muted-foreground">
-                <GitBranch className="size-3" /> Git 已连接
+                <GitBranch className="size-3" /> Git 仓库已绑定
+              </Badge>
+            ) : (
+              <Badge variant="outline" className="gap-1 font-normal text-muted-foreground">
+                <Cloud className="size-3" /> 云盘工作区
               </Badge>
             )}
             <Button
@@ -360,6 +379,10 @@ export function SoloDevSection() {
         }
       />
 
+      {projects.error && (
+        <ErrorAlert message={soloDevError(projects.error)} onRetry={() => projects.refetch()} />
+      )}
+
       {viewMode === 'config' ? (
         <div className="space-y-3">
           <section className={`${panel} space-y-1 p-4`} aria-label="运行配置说明">
@@ -378,11 +401,11 @@ export function SoloDevSection() {
             <Button size="sm" variant="ghost" className="-ml-2 h-7 px-2" onClick={() => setSelectedId('')}>
               <ArrowLeft className="size-3.5" /> 返回工单清单
             </Button>
-            <span className="text-muted-foreground/60">/</span>
+            <span className="text-muted-foreground/70">/</span>
             <button type="button" className="hover:text-foreground" onClick={() => { setSelectedId(''); setActiveTab('tickets'); }}>
               {currentSystemLabel}
             </button>
-            <span className="text-muted-foreground/60">/</span>
+            <span className="text-muted-foreground/70">/</span>
             <span className="truncate text-foreground">{selected.title}</span>
           </div>
           <TicketDetail
@@ -400,7 +423,7 @@ export function SoloDevSection() {
             <TabsList aria-label="一人团队视图" className="max-w-full justify-start overflow-x-auto [&>[role=tab]]:shrink-0">
               <TabsTrigger value="tickets">
                 <ListChecks /> 工单
-                <span className="ml-0.5 rounded-full bg-background/70 px-1.5 text-[11px] font-normal tabular-nums text-muted-foreground">
+                <span className="ml-0.5 rounded-full bg-background/80 px-1.5 text-xs font-normal tabular-nums text-muted-foreground">
                   {list.length}
                 </span>
               </TabsTrigger>
@@ -409,7 +432,7 @@ export function SoloDevSection() {
               </TabsTrigger>
               <TabsTrigger value="skills">
                 <BookOpen /> 技能
-                <span className="ml-0.5 rounded-full bg-background/70 px-1.5 text-[11px] font-normal tabular-nums text-muted-foreground">
+                <span className="ml-0.5 rounded-full bg-background/80 px-1.5 text-xs font-normal tabular-nums text-muted-foreground">
                   {skillList.length}
                 </span>
               </TabsTrigger>
@@ -418,7 +441,7 @@ export function SoloDevSection() {
               </TabsTrigger>
               <TabsTrigger value="learning">
                 <Sparkles /> 学习
-                <span className="ml-0.5 rounded-full bg-background/70 px-1.5 text-[11px] font-normal tabular-nums text-muted-foreground">
+                <span className="ml-0.5 rounded-full bg-background/80 px-1.5 text-xs font-normal tabular-nums text-muted-foreground">
                   {learnList.length}
                 </span>
               </TabsTrigger>
@@ -426,12 +449,14 @@ export function SoloDevSection() {
                 <Settings /> 设置
               </TabsTrigger>
             </TabsList>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${meta}`}>
               <span>
                 团队 <span className="font-mono text-foreground">{currentTeam ?? '—'}</span>
               </span>
-              <span className="text-border">|</span>
-              <span>{stats?.skills ?? skillList.length} 项技能 · {stats?.reuses ?? 0} 次复用</span>
+              <span aria-hidden="true">·</span>
+              <span>{stats?.skills ?? skillList.length} 项技能</span>
+              <span aria-hidden="true">·</span>
+              <span>{stats?.reuses ?? 0} 次复用</span>
             </div>
           </div>
 
@@ -439,8 +464,8 @@ export function SoloDevSection() {
           <TabsContent value="tickets" className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6" role="group" aria-label="阶段筛选">
               {STAGE_FILTERS.map((f) => {
-                const meta = STAGE_META[f.id];
-                const Icon = meta.icon;
+                const stageMeta = STAGE_META[f.id];
+                const Icon = stageMeta.icon;
                 const active = stageFilter === f.id;
                 return (
                   <button
@@ -449,27 +474,27 @@ export function SoloDevSection() {
                     aria-pressed={active}
                     aria-label={`${f.label} ${stageCounts[f.id]}`}
                     onClick={() => setStageFilter(f.id)}
-                    className={`group min-w-0 rounded-xl border bg-card p-4 text-left transition-all ${
+                    className={`group min-w-0 text-left transition-all ${panel} p-4 ${
                       active
-                        ? 'border-primary/60 bg-primary/[0.03] shadow-sm ring-1 ring-primary/20'
-                        : 'border-border hover:border-foreground/20 hover:bg-accent/40'
+                        ? 'border-primary/60 bg-primary/[0.03] ring-1 ring-primary/15'
+                        : 'hover:border-foreground/20 hover:bg-accent/40'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate text-xs font-medium text-muted-foreground">{f.label}</span>
-                      <span className={`flex size-7 shrink-0 items-center justify-center rounded-lg ${meta.accent}`}>
-                        <Icon className="size-3.5" />
+                      <span className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${stageMeta.accent}`}>
+                        <Icon className="size-4" />
                       </span>
                     </div>
-                    <div className="mt-2 text-2xl leading-none font-semibold tabular-nums">{stageCounts[f.id]}</div>
-                    <div className="mt-2 truncate text-[11px] text-muted-foreground">{meta.hint}</div>
+                    <div className="mt-2.5 text-2xl leading-none font-semibold tabular-nums">{stageCounts[f.id]}</div>
+                    <div className="mt-2 truncate text-xs text-muted-foreground">{stageMeta.hint}</div>
                   </button>
                 );
               })}
             </div>
 
             <section className={panel} aria-label="工单清单">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+              <div className={panelHead}>
                 <div className="flex items-center gap-2">
                   <h3 className="font-medium">工单清单 ({list.length})</h3>
                   {filteredTickets.length !== list.length && (
@@ -561,15 +586,15 @@ export function SoloDevSection() {
                             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                               <span className="font-mono">{item.id}</span>
                               {(item.tags ?? []).slice(0, 3).map((t) => (
-                                <span key={t} className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{t}</span>
+                                <span key={t} className={chip}>{t}</span>
                               ))}
                               {(item.matchedSkills ?? []).slice(0, 2).map((name) => (
-                                <span key={name} className="inline-flex items-center gap-1 rounded-full bg-status-done/10 px-1.5 py-0.5 text-[11px] text-status-done">
+                                <span key={name} className="inline-flex items-center gap-1 rounded-full bg-status-done/10 px-1.5 py-0.5 text-xs text-status-done">
                                   <Sparkles className="size-3" /> {name}
                                 </span>
                               ))}
                               {item.refineRole && (
-                                <span className="rounded bg-muted px-1.5 py-0.5 text-[11px]">探针 · {item.refineRole}</span>
+                                <span className={chip}>探针 · {item.refineRole}</span>
                               )}
                             </div>
                           </TableCell>
@@ -647,7 +672,7 @@ export function SoloDevSection() {
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="truncate font-medium">{sk.name}</span>
-                            <Badge variant="outline" className="font-mono text-[11px]">v{sk.version}</Badge>
+                            <Badge variant="outline" className="font-mono text-xs">v{sk.version}</Badge>
                           </div>
                           <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{sk.description}</p>
                         </div>
@@ -659,7 +684,7 @@ export function SoloDevSection() {
                     {(sk.tags ?? []).length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
                         {sk.tags.map((t) => (
-                          <span key={t} className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{t}</span>
+                          <span key={t} className={chip}>{t}</span>
                         ))}
                       </div>
                     )}
@@ -730,7 +755,7 @@ export function SoloDevSection() {
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-medium">{entry.skillName}</span>
-                          <Badge variant="outline" className="font-normal text-[11px]">
+                          <Badge variant="outline" className="font-normal text-xs">
                             {entry.kind === 'feedback' ? `用户反馈 ${entry.rating}/5` : entry.kind === 'self-heal' ? '自查自修' : '技能复用'}
                           </Badge>
                           {entry.appliedToSkill && <StatusPill status="done" label="已回写 SKILL.md" />}
@@ -748,8 +773,8 @@ export function SoloDevSection() {
           {/* 设置 */}
           <TabsContent value="settings" className="space-y-3">
             <div className="grid gap-4 lg:grid-cols-2">
-              <section className={panel} aria-label="系统信息">
-                <div className="border-b px-4 py-3 font-medium">系统信息</div>
+              <section className={`${panel} flex flex-col`} aria-label="系统信息">
+                <div className={`${panelHead} font-medium`}>系统信息</div>
                 <dl className="grid gap-x-6 gap-y-4 p-4 sm:grid-cols-2">
                   <div><dt className="text-xs text-muted-foreground">系统名称</dt><dd className="mt-1 font-medium">{currentSystemLabel}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">系统标识</dt><dd className="mt-1 font-mono">{project || 'default'}</dd></div>
@@ -767,9 +792,11 @@ export function SoloDevSection() {
               </section>
 
               <section className={panel} aria-label="IM 接入">
-                <div className="flex items-center gap-1.5 border-b px-4 py-3 font-medium">
-                  <Send className="size-4 text-muted-foreground" /> IM 接入
-                  <span className="ml-1 text-xs font-normal text-muted-foreground">模拟消息接单</span>
+                <div className={`${panelHead} font-medium`}>
+                  <span className="flex items-center gap-1.5">
+                    <Send className="size-4 text-muted-foreground" /> IM 接入
+                  </span>
+                  <span className="text-xs font-normal text-muted-foreground">模拟消息接单</span>
                 </div>
                 <div className="space-y-3 p-4">
                   <p className="text-xs leading-relaxed text-muted-foreground">
@@ -784,7 +811,7 @@ export function SoloDevSection() {
                       {intake.isPending ? <LoaderCircle className="animate-spin" /> : <Plus />} 从 IM 文本生成需求
                     </Button>
                   </form>
-                  <div className="break-all rounded-lg bg-muted/50 px-3 py-2 font-mono text-[11px] text-muted-foreground">
+                  <div className="break-all rounded-lg bg-muted/50 px-3 py-2 font-mono text-xs text-muted-foreground">
                     POST /api/agentteams/enterprise/solo-dev/intake<br />
                     {`{"source":"im","from":"@user","text":"请为表单增加必填项校验"}`}
                   </div>
