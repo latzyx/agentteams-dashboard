@@ -1,5 +1,6 @@
 import { apiUrl } from '@/lib/api-base';
 import { useQuery } from '@tanstack/react-query';
+import { useAgentTeamsStore } from '@/lib/agentteams-store';
 
 export interface AuditEvent {
   id: string;
@@ -52,8 +53,15 @@ export function useAuditEvents(
   query: AuditQuery = {},
   options: { enabled?: boolean; refetchInterval?: number | false } = {},
 ) {
-  return useQuery<AuditEventsResponse>({
-    queryKey: ['audit-events', query],
+  const user=useAgentTeamsStore(s=>s.sessionUser);
+  const mode=useAgentTeamsStore(s=>s.sessionMode);
+  const level=useAgentTeamsStore(s=>s.userLevel);
+  const controller=useAgentTeamsStore(s=>s.controllerUrl);
+  let scope='configured-controller';
+  try {const url=new URL(controller); scope=url.origin+url.pathname;} catch { /* configured server */ }
+  const authorized=!!user&&level>=2;
+  const result=useQuery<AuditEventsResponse>({
+    queryKey: ['audit-events', mode, user, level, scope, query],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (query.from !== undefined) params.set('from', String(query.from));
@@ -83,7 +91,11 @@ export function useAuditEvents(
     // 默认给审计页的 15s 轮询；命令面板这类「只在打开时读一眼」的调用方
     // 需要把 enabled 关掉、同轮询也关掉，否则顶栏会常驻一个后台拉取。
     refetchInterval: options.refetchInterval ?? 15_000,
-    staleTime: 10_000,
-    enabled: options.enabled ?? true,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: 'always',
+    refetchOnMount: 'always',
+    enabled: authorized && (options.enabled ?? true),
   });
+  return {...result,authorized};
 }

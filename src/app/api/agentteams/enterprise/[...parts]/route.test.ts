@@ -548,3 +548,39 @@ describe('enterprise background task-center read scope', () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 });
+
+describe('platform MCP governance audit proxy', () => {
+  const trace='a'.repeat(32), route=['mcp','audit'];
+  const day='2027-01-02';
+  const item={traceId:trace,startedAt:day+'T00:00:00Z',action:'call',status:'denied',actor:'alice',role:'worker',worker:'worker-1',server:'mcp-one',reason:'tool_not_granted'};
+  it('maps only precise audit filters and never forwards unknown secret metadata', async () => {
+    upstream.mockResolvedValueOnce(Response.json({scope:'mcp_platform',storage:'oss',day,records:[{...item,apiKey:'secret-1',input:{token:'secret-2'},untrusted:{value:'secret-3'},reason:'upstream secret-4'}]}));
+    const response=await GET(req('mcp/audit?day='+day+'&server=mcp-one&worker=worker-1&actor=alice&action=call&status=denied&limit=50&cursor=abc&authorization=bad',{cookie:sessionCookie(),headers:sameOrigin}),ctx(...route));
+    expect(response.status).toBe(200);
+    const text=await response.text();
+    expect(text).not.toContain('secret-');
+    expect(JSON.parse(text).records[0]).toMatchObject({traceId:trace,reason:'unknown',worker:'worker-1'});
+    expect(upstream.mock.calls.at(-1)?.[0]).toBe('http://controller/api/v1/enterprise/mcp/audit?day='+day+'&server=mcp-one&worker=worker-1&actor=alice&action=call&status=denied&limit=50&cursor=abc');
+  });
+  it('fails closed for unauthorized or malformed scope, never displays raw errors', async()=>{
+    expect((await GET(req('mcp/audit',{headers:sameOrigin}),ctx(...route))).status).toBe(401);
+    expect((await GET(req('mcp/audit',{cookie:sessionCookie('member',2),headers:sameOrigin}),ctx(...route))).status).toBe(403);
+    expect(upstream).not.toHaveBeenCalled();
+    upstream.mockResolvedValueOnce(Response.json({scope:'mcp_platform',storage:'oss',day,records:[{...item,server:'other'}]}));
+    expect((await GET(req('mcp/audit?day='+day+'&server=mcp-one',{cookie:sessionCookie(),headers:sameOrigin}),ctx(...route))).status).toBe(502);
+    upstream.mockResolvedValueOnce(Response.json({error:'secret-upstream-error'},{status:503}));
+    const response=await GET(req('mcp/audit?day='+day,{cookie:sessionCookie(),headers:sameOrigin}),ctx(...route));
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain('secret-upstream-error');
+    expect((await POST(req('mcp/audit',{cookie:sessionCookie(),method:'POST',headers:sameOrigin}),ctx(...route))).status).toBe(404);
+  });
+  it('preserves only validated trace receipt headers for existing policy writes', async()=>{
+    upstream.mockResolvedValueOnce(Response.json({ok:true},{headers:{'X-AgentTeams-Trace-ID':trace,'X-AgentTeams-Audit-Status':'pending','X-Raw-Token':'secret-1'}}));
+    const path=['mcp','mcp-one','worker-1'];
+    const result=await PUT(req(path.join('/'),{cookie:sessionCookie(),method:'PUT',headers:sameOrigin,body:'{"revision":"rev1","tools":[]}'}),ctx(...path));
+    expect(result.status).toBe(200);
+    expect(result.headers.get('X-AgentTeams-Trace-ID')).toBe(trace);
+    expect(result.headers.get('X-AgentTeams-Audit-Status')).toBe('pending');
+    expect(result.headers.has('X-Raw-Token')).toBe(false);
+  });
+});

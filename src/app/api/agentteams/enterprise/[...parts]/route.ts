@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { getSessionFromRequest } from '@/lib/dashboard-session';
 import { controllerApiUrl, enterpriseUrl, sameSite, statefulWorkspace } from '@/lib/enterprise-server';
 import { getAuthToken } from '../../proxy-helper';
+import { validateMcpAuditPage, utcDay, type McpAuditFilter } from '@/lib/mcp-governance-api';
 
 // Fixed API surface, no request-supplied backend, token, cookies or redirect.
 // Never replay a write on connection loss. Key creation returns a secret once.
@@ -22,7 +23,7 @@ const soloRuns = soloBase + 'requirements/' + taskID + '/runs';
 const submitSoloRun = new RegExp('^' + soloRuns + '$');
 const operations: Record<string, RegExp> = {
   GET: new RegExp(
-    '^(me|organization|resources|sessions|autoscale|endpoints|cloud|cloud\/vpcs\/[a-zA-Z0-9_-]+\/connectivity|remote-agents|images|mcp|mcp\/[a-z0-9-]+\/tools|im\/options|im\/channels|im\/channels\/' +
+    '^(me|organization|resources|sessions|autoscale|endpoints|cloud|cloud\/vpcs\/[a-zA-Z0-9_-]+\/connectivity|remote-agents|images|mcp|mcp/audit|mcp\/[a-z0-9-]+\/tools|im\/options|im\/channels|im\/channels\/' +
       channelID +
       '|im\/channels\/' +
       channelID +
@@ -128,6 +129,7 @@ function upstreamURL(path: string): string {
 function allowedQuery(request: NextRequest, path: string): URLSearchParams {
   let keys: string[] = [];
   if (request.method === 'GET') {
+    if (path === 'mcp/audit') keys = ['day', 'server', 'worker', 'actor', 'action', 'status', 'traceId', 'limit', 'cursor'];
     if (path === 'solo-dev/task-center') keys = ['project', 'status', 'actor', 'limit', 'cursor'];
     if (path === 'quotas/status') keys = ['subject', 'team'];
     if (path === 'usage') keys = ['subject', 'dimension', 'window', 'from', 'to', 'groupBy'];
@@ -203,7 +205,33 @@ async function forward(
         ),
       ]),
     });
-    return new Response(upstream.body, { status: upstream.status, headers });
+    if (method === 'GET' && path === 'mcp/audit') {
+      // Never forward arbitrary audit payload fields, upstream error bodies,
+      // input/output or credentials to the browser, even if an older/malformed
+      // Controller violates the expected metadata-only contract.
+      if (!upstream.ok) return Response.json({ error: 'Controller MCP 审计查询失败 (HTTP ' + upstream.status + ')' }, { status: upstream.status, headers });
+      try {
+        const params = new URLSearchParams(query);
+        const filter: McpAuditFilter = {
+          day: params.get('day') || utcDay(), limit: Number(params.get('limit') || 50),
+          server: params.get('server') || undefined, worker: params.get('worker') || undefined,
+          actor: params.get('actor') || undefined, action: (params.get('action') || undefined) as McpAuditFilter['action'],
+          status: (params.get('status') || undefined) as McpAuditFilter['status'],
+          traceId: params.get('traceId') || undefined, cursor: params.get('cursor') || undefined,
+        };
+        return Response.json(validateMcpAuditPage(await upstream.json(), filter), { headers });
+      } catch {
+        return Response.json({ error: 'Controller MCP 审计响应无法确认' }, { status: 502, headers });
+      }
+    }
+    const receiptHeaders = new Headers(headers);
+    if (method === 'PUT' && /^mcp\/[a-z0-9-]+\/[a-z0-9.-]+$/.test(path)) {
+      const trace = upstream.headers.get('x-agentteams-trace-id');
+      const audit = upstream.headers.get('x-agentteams-audit-status');
+      if (trace && /^[a-f0-9]{32}$/.test(trace)) receiptHeaders.set('X-AgentTeams-Trace-ID', trace);
+      if (audit === 'persisted' || audit === 'pending') receiptHeaders.set('X-AgentTeams-Audit-Status', audit);
+    }
+    return new Response(upstream.body, { status: upstream.status, headers: receiptHeaders });
   } catch (error) {
     if (error instanceof BodyTooLarge) return new Response(null, { status: 413, headers });
     return Response.json({ error: '连接中断，请刷新并核对操作结果' }, { status: 502, headers });

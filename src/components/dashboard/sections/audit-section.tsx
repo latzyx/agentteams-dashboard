@@ -30,6 +30,7 @@ import { SectionHeader } from '@/components/dashboard/section-header';
 import { currentHashParams } from '@/lib/nav-hash';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuditEvents, type AuditEvent, type AuditQuery } from '@/hooks/use-audit-events';
+import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import { parseAuditRef, type ParsedAuditRef } from '@/lib/replay/audit-ref';
 
 function AuditReplayLink({ auditRef }: { auditRef: ParsedAuditRef }) {
@@ -137,12 +138,22 @@ function eventSummary(event: AuditEvent): string {
 }
 
 export function AuditSection() {
+  const user=useAgentTeamsStore(s=>s.sessionUser), mode=useAgentTeamsStore(s=>s.sessionMode);
+  const level=useAgentTeamsStore(s=>s.userLevel), controller=useAgentTeamsStore(s=>s.controllerUrl);
+  let scope='configured-controller';
+  try {const url=new URL(controller);scope=url.origin+url.pathname;} catch { /* configured server */ }
+  return <ScopedAuditSection key={JSON.stringify([user,mode,level,scope])}/>;
+}
+
+function ScopedAuditSection() {
   const [entityType, setEntityType] = useState<EntityFilter>('all');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<AuditEvent | null>(null);
   const query: AuditQuery = useMemo(() => ({ limit: 200, ...(entityType === 'all' ? {} : { entityType }) }), [entityType]);
-  const { data, isLoading, isFetching, refetch } = useAuditEvents(query);
-  const filtered = (data?.events ?? []).filter(event => [event.actor, event.entity_name, event.action, event.details].some(value => value?.toLowerCase().includes(search.toLowerCase())));
+  const { data, isLoading, isFetching, isError, isPaused, isFetchedAfterMount, authorized, refetch } = useAuditEvents(query);
+  const canDisplay = authorized !== false && data?.success !== false && !isError && isFetchedAfterMount !== false;
+  const currentSelection = canDisplay && selected ? data?.events?.find(item=>item.id===selected.id && item.timestamp===selected.timestamp && item.actor===selected.actor && item.action===selected.action && item.entity_name===selected.entity_name) : undefined;
+  const filtered = (canDisplay ? data?.events ?? [] : []).filter(event => [event.actor, event.entity_name, event.action, event.details].some(value => value?.toLowerCase().includes(search.toLowerCase())));
   const pagination = useListPagination(filtered, 20, `${entityType}:${search}`);
   const entityLabel = (type: string) => ENTITY_OPTIONS.find(option => option.id === type)?.label || type;
 
@@ -162,19 +173,20 @@ export function AuditSection() {
     : data?.scope === 'self' ? '视图限定为你本人执行的操作。' : '查看已接入的操作记录，当前最多读取最近 200 条。';
   return <div className="space-y-4">
     <SectionHeader title="操作审计" onRefresh={() => void refetch()} isRefreshing={isFetching}
-      actions={data?.source && <Badge variant="outline">数据源：{data.source === 'controller' ? 'Controller' : '本地日志'}</Badge>}
+      actions={canDisplay && data?.source && <Badge variant="outline">数据源：{data.source === 'controller' ? 'Controller' : '本地日志'}</Badge>}
       meta={<div className="flex min-w-0 flex-wrap items-center gap-3">
       <Input aria-label="搜索审计记录" placeholder="搜索操作者、资源或操作…" value={search} onChange={event => setSearch(event.target.value)} className="h-9 w-72 max-w-full" />
       <NativeSelect aria-label="资源类型" value={entityType} onChange={event => setEntityType(event.target.value as EntityFilter)} className="h-9 rounded-md border border-input bg-background px-3 text-sm">
         {ENTITY_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
       </NativeSelect>
       </div>} />
-    {data?.scope && data.scope !== 'all' && <p className="text-xs text-muted-foreground">{scopeNote}</p>}
-    {data?.source === 'local' && data.note && <p className="rounded-lg border border-amber-500/30 p-3 text-xs text-muted-foreground">{data.note}</p>}
-    {data?.success === false ? <div className="rounded-lg border border-amber-500/30 p-4 text-sm">
+    {isPaused && canDisplay && <p role="status" className="text-xs text-status-waiting">连接不可用，当前记录为上次读回。</p>}
+    {canDisplay && data?.scope && data.scope !== 'all' && <p className="text-xs text-muted-foreground">{scopeNote}</p>}
+    {canDisplay && data?.source === 'local' && data.note && <p className="rounded-lg border border-amber-500/30 p-3 text-xs text-muted-foreground">{data.note}</p>}
+    {authorized === false || isError ? <div role="alert" className="rounded-lg border border-amber-500/30 p-4 text-sm">{authorized === false?'当前身份没有审计权限。':'审计读取未确认，已隐藏过期记录；请刷新。'}</div> : data?.success === false ? <div className="rounded-lg border border-amber-500/30 p-4 text-sm">
       <p className="font-medium">{data.error}</p>
       <p className="mt-1 text-xs text-muted-foreground">{data.observedLevel == null ? '未收到身份头，请重新登录后再试。' : `当前权限 L${data.observedLevel}，需要 ≥ L${data.requiredLevel ?? 2}。`}</p>
-    </div> : isLoading ? <div role="status" aria-label="加载中" className="space-y-2">{Array.from({length:6},(_,i)=><Skeleton key={i} className="h-10 w-full" />)}</div> :
+    </div> : isLoading || (isFetchedAfterMount===false && isFetching) ? <div role="status" aria-label="加载中" className="space-y-2">{Array.from({length:6},(_,i)=><Skeleton key={i} className="h-10 w-full" />)}</div> :
       <Card className="gap-0 overflow-hidden rounded-lg py-0 shadow-none">
         {!filtered.length ? <SectionEmptyState title={search ? '没有匹配的审计记录' : '暂无审计事件'} /> :
           <Table className="min-w-[1000px] table-fixed"><TableHeader><TableRow>
@@ -189,21 +201,21 @@ export function AuditSection() {
             <TableCell className="text-right"><Button size="sm" variant="ghost" onClick={() => setSelected(event)}>详情</Button></TableCell>
           </TableRow>)}</TableBody></Table>}
       </Card>}
-    {data?.success !== false && !isLoading && <ListPagination {...pagination} label="记录" />}
-    <Sheet open={Boolean(selected)} onOpenChange={open => !open && setSelected(null)}>
+    {canDisplay && !isLoading && <ListPagination {...pagination} label="记录" />}
+    <Sheet open={Boolean(currentSelection)} onOpenChange={open => !open && setSelected(null)}>
       <SheetContent className="overflow-y-auto sm:max-w-lg">
         <SheetHeader><SheetTitle>审计详情</SheetTitle><SheetDescription>查看操作来源和已记录的上下文。</SheetDescription></SheetHeader>
-        {selected && <div className="space-y-5 p-5">
+        {currentSelection && <div className="space-y-5 p-5">
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-3 text-sm">
-            <dt className="text-muted-foreground">时间</dt><dd>{formatTimestamp(selected.timestamp)}</dd>
-            <dt className="text-muted-foreground">操作者</dt><dd className="break-all">{selected.actor || '系统'}</dd>
-            <dt className="text-muted-foreground">资源</dt><dd className="break-all">{entityLabel(selected.entity_type)} · {selected.entity_name}</dd>
-            <dt className="text-muted-foreground">操作</dt><dd className="break-all">{actionLabel(selected.action)}</dd>
-            {selected.kind && <><dt className="text-muted-foreground">事件类型</dt><dd className="break-all">{selected.kind}</dd></>}
-            {selected.source_ip && <><dt className="text-muted-foreground">来源 IP</dt><dd>{selected.source_ip}</dd></>}
+            <dt className="text-muted-foreground">时间</dt><dd>{formatTimestamp(currentSelection.timestamp)}</dd>
+            <dt className="text-muted-foreground">操作者</dt><dd className="break-all">{currentSelection.actor || '系统'}</dd>
+            <dt className="text-muted-foreground">资源</dt><dd className="break-all">{entityLabel(currentSelection.entity_type)} · {currentSelection.entity_name}</dd>
+            <dt className="text-muted-foreground">操作</dt><dd className="break-all">{actionLabel(currentSelection.action)}</dd>
+            {currentSelection.kind && <><dt className="text-muted-foreground">事件类型</dt><dd className="break-all">{currentSelection.kind}</dd></>}
+            {currentSelection.source_ip && <><dt className="text-muted-foreground">来源 IP</dt><dd>{currentSelection.source_ip}</dd></>}
           </dl>
-          <div><h3 className="mb-2 text-sm font-medium">记录内容</h3><pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted p-3 text-xs leading-6">{selected.details || '此事件没有附加内容。'}</pre></div>
-          <AuditReplayLink auditRef={parseAuditRef(selected)} />
+          <div><h3 className="mb-2 text-sm font-medium">记录内容</h3><pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted p-3 text-xs leading-6">{currentSelection.details || '此事件没有附加内容。'}</pre></div>
+          <AuditReplayLink auditRef={parseAuditRef(currentSelection)} />
         </div>}
       </SheetContent>
     </Sheet>

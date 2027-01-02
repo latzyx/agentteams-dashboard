@@ -200,6 +200,14 @@ Content-Type: application/json
 - 详情 URL 保存项目、工单编号及运行编号，不保存运行状态；重开由服务端 GET 查询。展示同工单运行历史、发起人、状态和执行时间；运行编号不冒充 Trace ID（当前合同未提供 Trace ID）。取消请求先明确确认已提交检查点不会回滚，丢失回执仅重新查原记录，不自动重发。
 - 跨页签/重开都以服务端数据为准，当前页约每 5 秒刷新，活动详情约每 2 秒刷新。权限拒绝、离线、过期游标等不伪造空列表或成功结果，也不开放写操作。
 
+## 5.10 AgentTeams 平台 MCP 企业治理
+
+- 资产中心 → MCP 工具授权包含「工具授权」和「调用与授权审计」，仅企业管理员可见。既有 Higress AI 网关、模型连接、路由、凭据及原有 Skill/MCP 资源页保持不变，无重复网关部署。
+- 工具授权按服务与 Agent 精确匹配，编辑/撤销捕获打开时服务端 revision；发现版本变化停止提交，409/412 不覆盖其他操作者；网络不确定只重新读取，不自动重放。授权成功必须独立 GET 对应策略并确认工具集合及新版本；撤销必须明确读回持久化的空工具记录及新 revision，缺失记录不冒充此次撤销成功。显示的是控制面策略，不宣称外部工具调用已验证。
+- 新 Controller 对已有 PUT 工具授权返回 `X-AgentTeams-Trace-ID`（服务端32位小写十六进制）及 `X-AgentTeams-Audit-Status: persisted|pending`。Dashboard 仅转发这两个合法元数据头；没有回执或终态未确认时不宣称已经审计。回执可直接进入追查对应 Trace ID 的页面。
+- GET `/api/v1/enterprise/mcp/audit`：`day` UTC 日期；`server/worker/actor/action/status/traceId` 精确过滤；`limit`、不透明游标。返回 `scope=mcp_platform`、`storage=oss`，显示平台自身 grant/revoke/call 的 pending/succeeded/denied/failed，而非 Higress 全量流量、模型 Token 或全部平台操作。扫至边界 `scanLimited=true` 即使无匹配仍须继续下一页；接口未支持、权限拒绝、连接问题不能显示为真实空集合。
+- 服务端代理只投影审计合同中的脱敏元数据（身份、角色、服务/Worker、已核验工具标识、策略版本、HTTP/耗时等），固定原因代码，未知字段、原始输入输出、密钥与任意上游错误内容不透传到浏览器。源中没有 Trace 或其他元数据时不推断填充。平台普通操作审计的缓存按账户、级别及 Controller 隔离，权限变化隐藏旧记录。
+
 ## 6.1 本地审计写入和持久任务
 
 - 每个 Dashboard 实例的本地 JSONL 路径由单进程独占；追加、轮转与读取序列化，归档名含毫秒时间、序列与随机后缀，不覆盖同日历史归档。支持读取旧版日期归档。使用支持 hardlink 的本地卷（例如 Linux ext4/NTFS）。不要让多个实例共享活跃日志文件。
