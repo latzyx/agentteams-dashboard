@@ -16,11 +16,11 @@ export const workspaceMenus = [
   { id: 'chat', label: '助手', icon: Bot, sections: ['chat', 'platform-assistant-settings'] },
   { id: 'workbench', label: '工作台', icon: Hammer, sections: ['tasks', 'artifacts', 'files', 'coding-runs', 'solo-dev', 'services'] },
   { id: 'my-teams', label: '团队', icon: Users, sections: ['my-teams'] },
-  { id: 'models', label: '资产中心', icon: Library, sections: ['models', 'tools', 'tool-grants', 'skills', 'knowledge', 'repositories', 'releases', 'remote-agents', 'image-agents', 'hosting'] },
-  { id: 'resources', label: '成员与团队', icon: Users, sections: ['resources', 'workers', 'humans', 'teams', 'organization'] },
+  { id: 'models', label: '资产中心', icon: Library, sections: ['models', 'tools', 'tool-grants', 'agent-shares', 'skills', 'knowledge', 'repositories', 'releases', 'remote-agents', 'image-agents', 'hosting'] },
+  { id: 'resources', label: '成员与团队', icon: Users, sections: ['resources', 'workers', 'humans', 'teams', 'organization', 'im'] },
   // 观测只放数据类页面（监控、链路、审计日志、用量）；配置类入口归入治理。
   { id: 'observability', label: '观测', icon: Activity, sections: ['plugin-route:monitor-panel/monitor', 'tracing', 'audit', 'quotas'] },
-  { id: 'governance', label: '治理', icon: Shield, sections: ['permissions', 'agent-shares', 'user-sessions', 'inbound-auth', 'im'] },
+  { id: 'governance', label: '治理', icon: Shield, sections: ['permissions', 'user-sessions', 'inbound-auth'] },
 ];
 
 export function workspaceMenuFor(section: string) {
