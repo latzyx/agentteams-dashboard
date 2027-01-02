@@ -14,6 +14,7 @@ import {
   type SoloRequirement,
 } from '@/lib/solo-dev-api';
 import { StatusPill } from './status-pill';
+import { DeliveryReviewPanel } from './delivery-review-panel';
 import { DurableRunPanel } from './durable-run-panel';
 import {
   chip, formatTime, LIFECYCLE_STEPS, lifecycleIndex, muted, panel, panelHead,
@@ -33,22 +34,16 @@ function timelineDot(action: string): string {
   return 'bg-status-info';
 }
 
-function lifecycleNote(status: SoloRequirement['status'], hasSession: boolean): string {
+function lifecycleNote(status: SoloRequirement['status']): string {
   switch (status) {
-    case 'intake':
-      return '工单已接入，下一步自动拆解为分析、开发、回归、交付四个角色步骤。';
-    case 'planned':
-      return hasSession ? '下一步从 Git 基线获取环境到沙箱并开始开发。' : '下一步从云盘基线获取环境到沙箱工作区并开始修复。';
-    case 'working':
-      return `环境已在${hasSession ? ' Git 沙箱分支' : '云盘沙箱工作区'}中开发，下一步在沙箱内运行回归测试与自愈。`;
-    case 'verifying':
-      return '沙箱测试已通过，下一步发布到 UAT 测试环境等待人工验收。';
-    case 'delivered':
-      return '已发布到 UAT 测试环境；人工验收通过后合回基线并沉淀技能。';
-    case 'done':
-      return 'UAT 验收通过，已回写基线并沉淀技能；可提交验收反馈继续优化技能。';
-    default:
-      return '自修达到上限，工单已阻塞；人工修复后可重新推进。';
+    case 'intake': return '工单已接入，尚未证明计划、执行或测试。';
+    case 'planned': return '计划已记录，下一步准备执行环境。';
+    case 'working': return '流程进入执行阶段；实际效果取决于记录的证据。';
+    case 'verifying': return '流程进入检查阶段，不代表真实业务回归通过。';
+    case 'awaiting_review': return '冻结证据等待独立审核，不代表发布。';
+    case 'delivered': return '历史交付阶段不代表真实 UAT 或已人工验收。';
+    case 'done': return '流程已结束；仅以证据审核记录确认范围，不代表外部部署、合并或安装。';
+    default: return '流程已阻塞，等待人工核对，不自动继续。';
   }
 }
 
@@ -73,7 +68,7 @@ export function TicketDetail({
   const submitFeedback = (e: FormEvent) => {
     e.preventDefault();
     if (Number(rating) <= 3 && !comment.trim()) {
-      setValidation('评分 ≤ 3 时请填写纠正意见，系统会把教训回写到技能');
+      setValidation('评分 ≤ 3 时请填写纠正意见');
       return;
     }
     setValidation('');
@@ -164,15 +159,17 @@ export function TicketDetail({
             })}
           </ol>
           <p className="rounded-lg bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-            {lifecycleNote(req.status, !!req.session)}
+            {lifecycleNote(req.status)}
           </p>
-          {!externalEnvironment && <p className="text-xs text-muted-foreground">该流程图表示工单内部阶段；内嵌后台运行不证明外部 CLI/Git、实际 UAT 或生产发布。</p>}
+          <p className="text-xs text-muted-foreground">以上只显示工单内部阶段；外部 CLI/Git、实际 UAT 和生产发布需要独立证据。</p>
           {req.status === 'needs_human' && (
             <p role="alert" className="flex items-start gap-1.5 rounded-lg bg-status-failed/10 p-2.5 text-xs text-status-failed">
-              <CircleAlert className="mt-0.5 size-4 shrink-0" /> 当前停留在沙箱阶段，需要人工处理后才能继续流转。
+              <CircleAlert className="mt-0.5 size-4 shrink-0" /> 当前需要人工核对；不可自动推进或重试。
             </p>
           )}
         </section>
+
+        <DeliveryReviewPanel key={JSON.stringify([project, req.id])} req={req} project={project} />
 
         <section className={`${panel} space-y-3 p-5`} aria-label="交互记录">
           <div className="flex items-center gap-1.5 text-sm font-medium">
@@ -354,14 +351,14 @@ export function TicketDetail({
           </div>
         </section>
 
-        {req.status === 'done' && (
+        {req.status === 'done' && req.delivery?.state === 'approved' && (
           <form onSubmit={submitFeedback} className={panel} aria-label="验收反馈">
             <div className={`${panelHead} py-2.5`}>
               <span className="text-xs font-semibold text-muted-foreground">验收反馈</span>
             </div>
             <div className="space-y-3 p-4">
             <p className="text-xs leading-relaxed text-muted-foreground">
-              评分 ≤ 3 或填写纠正意见时，会把教训回写到「{req.skillName}」的 SKILL.md 并递增版本。
+              反馈只记录学习意见，不自动修改或发布技能。
             </p>
             <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="满意度评分">
               {[1, 2, 3, 4, 5].map((n) => (

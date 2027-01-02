@@ -1,0 +1,77 @@
+import '@testing-library/jest-dom/vitest';
+import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {DeliveryReviewPanel} from './delivery-review-panel';
+import {useAgentTeamsStore} from '@/lib/agentteams-store';
+import {soloDevApi,type SoloRequirement} from '@/lib/solo-dev-api';
+
+const rev='a'.repeat(64);
+const make=():SoloRequirement=>({id:'req-1',title:'测试',body:'',source:'dashboard',tags:[],priority:'P1',status:'awaiting_review',createdAt:'2027-01-02T00:00:00Z',updatedAt:'2027-01-02T00:00:00Z',matchedSkills:[],healAttempts:0,plan:[],runs:[],timeline:[],delivery:{state:'awaiting_review',mode:'embedded_demo',revision:rev,author:'alice',contributors:['carol'],files:[{path:'src/test.js',sha256:'b'.repeat(64)}],checks:[{name:'静态标记',ok:true}]}});
+let value:SoloRequirement;
+const query=vi.spyOn(soloDevApi,'requirement');
+const review=vi.spyOn(soloDevApi,'reviewDelivery');
+function draw() {
+ const client=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:0}}});
+ return render(<QueryClientProvider client={client}><DeliveryReviewPanel project="alpha" req={make()}/></QueryClientProvider>);
+}
+beforeEach(()=>{
+ value=make();query.mockReset();review.mockReset();
+ useAgentTeamsStore.setState({sessionUser:'bob',sessionMode:'matrix',controllerUrl:'http://controller.test'});
+ query.mockImplementation(async()=>structuredClone(value));
+});
+afterEach(()=>cleanup());
+describe('SoloDev delivery review',()=>{
+ it('binds readback to frozen revision and does not claim deployment',async()=>{
+  review.mockImplementation(async()=>{
+   value.status='done'; Object.assign(value.delivery!,{state:'approved',reviewer:'bob',reviewedAt:'2027-01-02T00:01:00Z'});return structuredClone(value);
+  });
+  draw(); const button=await screen.findByRole('button',{name:'审核通过'});await waitFor(()=>expect(button).toBeEnabled());fireEvent.click(button);
+  fireEvent.click(screen.getByRole('button',{name:'确认审核'}));
+  expect(await screen.findByText(/独立审核通过且服务器读回一致/)).toBeInTheDocument();
+  expect(review).toHaveBeenCalledExactlyOnceWith('req-1','alpha',rev,'approve');
+  expect(query.mock.calls.filter(c=>c[0]==='req-1'&&c[1]==='alpha').length).toBeGreaterThanOrEqual(2);
+ });
+ it('author or contributor cannot review',async()=>{
+  useAgentTeamsStore.setState({sessionUser:'carol'});draw();
+  expect(await screen.findByRole('button',{name:'审核通过'})).toBeDisabled();
+  expect(review).not.toHaveBeenCalled();
+ });
+ it('unknown result never sends again without explicit refresh',async()=>{
+  review.mockRejectedValue(new Error('lost reply'));draw();
+  const button=await screen.findByRole('button',{name:'驳回证据'});await waitFor(()=>expect(button).toBeEnabled());fireEvent.click(button);
+  fireEvent.click(screen.getByRole('button',{name:'确认审核'}));
+  expect(await screen.findByText(/审核未确认或服务端拒绝/)).toBeInTheDocument();
+  expect(button).toBeDisabled();expect(review).toHaveBeenCalledTimes(1);
+ });
+ it('rejection closes the same frozen evidence without automatic rework',async()=>{
+  review.mockImplementation(async()=>{
+   value.status='needs_human';Object.assign(value.delivery!,{state:'rejected',reviewer:'bob',reviewedAt:'2027-01-02T00:01:00Z'});return structuredClone(value);
+  });
+  draw();const button=await screen.findByRole('button',{name:'驳回证据'});await waitFor(()=>expect(button).toBeEnabled());fireEvent.click(button);
+  fireEvent.click(screen.getByRole('button',{name:'确认审核'}));
+  expect(await screen.findByText(/独立驳回且服务器读回一致/)).toBeInTheDocument();
+  expect(review).toHaveBeenCalledExactlyOnceWith('req-1','alpha',rev,'reject');
+ });
+ it('mismatched independent readback does not present approval',async()=>{
+  review.mockImplementation(async()=>{
+   const receipt=structuredClone(value);receipt.status='done';
+   Object.assign(receipt.delivery!,{state:'approved',reviewer:'bob',reviewedAt:'2027-01-02T00:01:00Z'});return receipt;
+  });
+  draw();const button=await screen.findByRole('button',{name:'审核通过'});await waitFor(()=>expect(button).toBeEnabled());fireEvent.click(button);
+  fireEvent.click(screen.getByRole('button',{name:'确认审核'}));
+  expect(await screen.findByText(/审核未确认或服务端拒绝/)).toBeInTheDocument();
+  expect(screen.queryByText(/独立审核通过且服务器读回一致/)).not.toBeInTheDocument();
+  expect(review).toHaveBeenCalledTimes(1);
+ });
+ it('historical done without evidence is not an approval',async()=>{
+  value.status='done';delete value.delivery;draw();
+  expect(await screen.findByText(/没有版本化交付证据/)).toBeInTheDocument();
+  expect(screen.queryByRole('button',{name:'审核通过'})).not.toBeInTheDocument();
+ });
+ it('mismatched hash or invalid data fails closed',async()=>{
+  value.delivery!.files![0].sha256='invalid';draw();
+  expect(await screen.findByText(/证据读取失败/)).toBeInTheDocument();
+  expect(screen.queryByRole('button',{name:'审核通过'})).not.toBeInTheDocument();
+ });
+});

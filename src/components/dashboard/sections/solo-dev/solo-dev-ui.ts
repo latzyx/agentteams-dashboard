@@ -61,17 +61,17 @@ export type StageID = 'all' | 'queue' | 'sandbox' | 'uat' | 'done' | 'blocked';
 
 export const STAGE_FILTERS: { id: StageID; label: string }[] = [
   { id: 'all', label: '全部' },
-  { id: 'queue', label: '待入沙箱' },
-  { id: 'sandbox', label: '沙箱中' },
-  { id: 'uat', label: 'UAT 待验收' },
-  { id: 'done', label: '已沉淀' },
+  { id: 'queue', label: '待分析 / 开发' },
+  { id: 'sandbox', label: '执行 / 验证' },
+  { id: 'uat', label: '待审核 / 历史交付' },
+  { id: 'done', label: '流程结束' },
   { id: 'blocked', label: '待人工' },
 ];
 
 export function stageOf(status: RequirementStatus): Exclude<StageID, 'all'> {
   if (status === 'intake' || status === 'planned') return 'queue';
   if (status === 'working' || status === 'verifying') return 'sandbox';
-  if (status === 'delivered') return 'uat';
+  if (status === 'delivered' || status === 'awaiting_review') return 'uat';
   if (status === 'done') return 'done';
   return 'blocked';
 }
@@ -86,18 +86,19 @@ export function countStages(list: SoloRequirement[]): Record<StageID, number> {
   return counts;
 }
 
-/** 环境流水线（详情页/环境页共用）：基线环境 → 沙箱 → UAT → 沉淀。 */
+/** 内部证据流程，不证明真实外部发布。 */
 export const LIFECYCLE_STEPS = [
-  { id: 'base', label: '基线环境', hint: '云盘工作区 / Git 基线' },
-  { id: 'sandbox', label: '沙箱开发测试', hint: '按工单获取环境副本到沙箱' },
-  { id: 'uat', label: 'UAT 测试环境', hint: '测试通过后发布 UAT 验收' },
-  { id: 'done', label: '验收沉淀', hint: '验收后回写基线并沉淀技能' },
+  { id: 'base', label: '需求与计划', hint: '记录需求与目标' },
+  { id: 'sandbox', label: '执行与验证', hint: '环境与检查依据实际记录' },
+  { id: 'uat', label: '证据审核', hint: '独立审核固定版本证据' },
+  { id: 'done', label: '流程结束', hint: '不等于部署或发布' },
 ] as const;
 
 export function lifecycleIndex(status: RequirementStatus): number {
-  if (status === 'intake' || status === 'planned' || status === 'working' || status === 'verifying') return 1;
+  if (status === 'intake' || status === 'planned') return 0;
+  if (status === 'working' || status === 'verifying') return 1;
   if (status === 'needs_human') return 1;
-  if (status === 'delivered') return 2;
+  if (status === 'delivered' || status === 'awaiting_review') return 2;
   return 3;
 }
 
@@ -107,13 +108,13 @@ export function nextActionLabel(status: RequirementStatus): string {
     case 'intake':
       return '接单并拆解';
     case 'planned':
-      return '获取环境到沙箱';
+      return '开始执行';
     case 'working':
-      return '在沙箱中运行测试';
+      return '运行检查';
     case 'verifying':
-      return '发布到 UAT 测试环境';
+      return '准备审核证据';
     case 'delivered':
-      return 'UAT 验收通过并沉淀';
+      return '读取历史交付记录';
     default:
       return '推进一步';
   }

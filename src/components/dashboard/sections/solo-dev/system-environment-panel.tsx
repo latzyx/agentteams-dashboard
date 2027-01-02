@@ -40,9 +40,9 @@ function isAbsolutePath(value: string): boolean {
 }
 
 const stageCards: { id: StageID; label: string; hint: string; icon: typeof Cloud }[] = [
-  { id: 'sandbox', label: '沙箱开发测试', hint: '按工单获取环境到沙箱', icon: TestTube2 },
-  { id: 'uat', label: 'UAT 测试环境', hint: '发布并等待人工验收', icon: Rocket },
-  { id: 'done', label: '验收沉淀', hint: '回写基线并沉淀技能', icon: CheckCircle2 },
+  { id: 'sandbox', label: '执行与验证', hint: '按工单记录执行与检查', icon: TestTube2 },
+  { id: 'uat', label: '审核 / 历史交付', hint: '待审核不代表已发布', icon: Rocket },
+  { id: 'done', label: '流程结束', hint: '不代表外部发布或合并', icon: CheckCircle2 },
 ];
 
 /**
@@ -173,7 +173,7 @@ export function SystemEnvironmentPanel({
           <div className="space-y-1">
             <h2 className="font-medium">工单环境流水线</h2>
             <p className={`${muted} max-w-3xl`}>
-              「{systemLabel}」默认存放在云盘工作区（无需 Git）；需要修复或开发时按工单把环境获取到沙箱开发测试，通过后发布到 UAT 测试环境，验收通过再沉淀回基线。点击阶段可查看停留在该阶段的工单。
+              「{systemLabel}」默认存放在云盘工作区（无需 Git）；工单阶段只表示流程记录，内嵌检查、独立审核和真实外部操作应分别取证。点击阶段可查看工单。
             </p>
           </div>
           <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={() => onStageSelect('all')}>
@@ -248,7 +248,7 @@ export function SystemEnvironmentPanel({
               <Badge variant="outline" className="font-normal text-muted-foreground">无需 Git</Badge>
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              系统文件、工单与技能默认保存在企业云盘（对象存储）。运维、配置调整等直接作用于系统的需求无需 Git 仓库，在云盘环境内即可完成修复、测试与 UAT 验收。
+              系统文件、工单与技能默认保存在企业云盘（对象存储）。内嵌示例工作区可记录变更与静态检查，但不能证明真实系统修复、测试通过或 UAT 验收。
             </p>
           </div>
           <dl className="divide-y text-xs">
@@ -313,7 +313,7 @@ export function SystemEnvironmentPanel({
                   <div className="break-all font-mono text-xs">{repoLocation(execution.source)}</div>
                 ) : (
                   <p className="text-xs leading-relaxed text-muted-foreground">
-                    仅代码开发类系统需要绑定：每张工单从基线拉取独立分支到沙箱，开发测试通过后合回基线。不绑定也能用云盘工作区完成闭环。
+                    仅代码开发类系统需要绑定：每张工单从基线拉取独立分支到沙箱，外部执行回执本身不授权合并基线。不绑定时仅使用内嵌示例工作区。
                   </p>
                 )}
               </div>

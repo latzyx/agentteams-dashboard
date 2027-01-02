@@ -7,6 +7,7 @@ export type RequirementStatus =
   | 'working'
   | 'verifying'
   | 'delivered'
+  | 'awaiting_review'
   | 'done'
   | 'needs_human';
 
@@ -68,6 +69,19 @@ export interface SoloExecSession {
   generation?: number;
 }
 
+export interface SoloDeliveryEvidence {
+  state: 'draft' | 'awaiting_review' | 'approved' | 'rejected' | 'blocked';
+  mode: 'embedded_demo' | 'external_unverified';
+  revision?: string;
+  author?: string;
+  contributors?: string[];
+  reviewer?: string;
+  reviewedAt?: string;
+  files?: { path: string; sha256: string }[];
+  checks?: CheckResult[];
+  reason?: string;
+}
+
 export interface SoloRequirement {
   id: string;
   title: string;
@@ -85,6 +99,7 @@ export interface SoloRequirement {
   healAttempts: number;
   blockReason?: string;
   session?: SoloExecSession;
+  delivery?: SoloDeliveryEvidence;
   refineId?: string;
   refineRole?: string;
   plan: PlanStep[];
@@ -301,8 +316,9 @@ export const statusLabels: Record<RequirementStatus, string> = {
   planned: '待入沙箱',
   working: '沙箱开发',
   verifying: '沙箱测试',
-  delivered: 'UAT 待验收',
-  done: '已验收沉淀',
+  delivered: '历史交付记录',
+  awaiting_review: '待证据审核',
+  done: '流程结束',
   needs_human: '待人工',
 };
 
@@ -329,8 +345,11 @@ export const timelineActionLabels: Record<string, string> = {
   'self-heal': '自查自修',
   'self-heal-failed': '自修失败',
   delivered: '交付',
-  merged: '合回基线',
-  done: '技能沉淀',
+  merged: '历史基线操作记录',
+  done: '流程结束',
+  awaiting_review: '提交证据审核',
+  'delivery-approved': '证据审核通过',
+  'delivery-rejected': '证据审核驳回',
   needs_human: '转人工处理',
   feedback: '验收反馈',
   'exec-open': '打开执行会话',
@@ -479,8 +498,10 @@ export const soloDevApi = {
   overview: (project?: string) => soloRequest<SoloOverview>(scoped('overview', project)),
   requirements: async (project?: string) =>
     (await soloRequest<{ requirements: SoloRequirement[] }>(scoped('requirements', project))).requirements,
-  requirement: (id: string, project?: string) =>
-    soloRequest<SoloRequirement>(scoped('requirements/' + encodeURIComponent(id), project)),
+  requirement: (id: string, project?: string, signal?: AbortSignal) =>
+    soloRequest<SoloRequirement>(scoped('requirements/' + encodeURIComponent(id), project), { signal }),
+  reviewDelivery: (id: string, project: string, revision: string, decision: 'approve' | 'reject') =>
+    post<SoloRequirement>(scoped('requirements/' + encodeURIComponent(id) + '/review', project), { revision, decision }),
   create: (body: { title: string; body?: string; tags?: string[]; priority?: string }, project?: string) =>
     post<SoloRequirement>(scoped('requirements', project), body),
   intake: (body: { source?: string; from?: string; text: string }, project?: string) =>

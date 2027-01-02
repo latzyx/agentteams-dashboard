@@ -38,7 +38,7 @@ import {
   panelHead, STAGE_FILTERS, stageOf, type StageID,
 } from './solo-dev-ui';
 
-const ACTIVE_STATUSES: RequirementStatus[] = ['intake', 'planned', 'working', 'verifying', 'delivered'];
+const ACTIVE_STATUSES: RequirementStatus[] = ['intake', 'planned', 'working', 'verifying', 'delivered', 'awaiting_review'];
 
 type SortBy = 'updated' | 'created' | 'priority';
 type WorkspaceView = 'tickets' | 'environment' | 'skills' | 'refine' | 'learning' | 'settings';
@@ -48,11 +48,11 @@ const PRIORITY_RANK: Record<string, number> = { P0: 0, P1: 1, P2: 2 };
 
 const STAGE_META: Record<StageID, { hint: string; icon: typeof ListChecks; accent: string; dot: string }> = {
   all: { hint: '所有工单', icon: ListChecks, accent: 'bg-muted text-muted-foreground', dot: 'bg-muted-foreground' },
-  queue: { hint: '待拆解 / 待获取环境', icon: Inbox, accent: 'bg-status-info/10 text-status-info', dot: 'bg-muted-foreground' },
-  sandbox: { hint: '沙箱内开发与测试', icon: TestTube2, accent: 'bg-status-running/10 text-status-running', dot: 'bg-status-running' },
-  uat: { hint: '等待人工验收', icon: Rocket, accent: 'bg-status-info/10 text-status-info', dot: 'bg-status-info' },
-  done: { hint: '验收通过并沉淀技能', icon: CheckCircle2, accent: 'bg-status-done/10 text-status-done', dot: 'bg-status-done' },
-  blocked: { hint: '自修耗尽需人工介入', icon: CircleAlert, accent: 'bg-status-failed/10 text-status-failed', dot: 'bg-status-failed' },
+  queue: { hint: '待拆解 / 待执行', icon: Inbox, accent: 'bg-status-info/10 text-status-info', dot: 'bg-muted-foreground' },
+  sandbox: { hint: '执行与验证记录', icon: TestTube2, accent: 'bg-status-running/10 text-status-running', dot: 'bg-status-running' },
+  uat: { hint: '待审核或历史交付记录', icon: Rocket, accent: 'bg-status-info/10 text-status-info', dot: 'bg-status-info' },
+  done: { hint: '按服务端记录的流程结束', icon: CheckCircle2, accent: 'bg-status-done/10 text-status-done', dot: 'bg-status-done' },
+  blocked: { hint: '阻塞 / 需人工核对', icon: CircleAlert, accent: 'bg-status-failed/10 text-status-failed', dot: 'bg-status-failed' },
 };
 
 const BOARD_STAGES = STAGE_FILTERS.filter((f) => f.id !== 'all');
@@ -108,6 +108,8 @@ export function SoloDevSection() {
   const [viewMode, setViewMode] = useState('systems');
   const [project, setProject] = useState(() => readSoloDevLocation()?.project ?? '');
   const [selectedId, setSelectedId] = useState(() => readSoloDevLocation()?.ticket ?? '');
+  const currentTicket = useRef({project, id:selectedId});
+  useEffect(()=>{currentTicket.current={project,id:selectedId};},[project,selectedId]);
   const [pendingExecutions, setPendingExecutions] = useState<Set<string>>(() => new Set());
   const executionLocks = useRef(new Set<string>());
   const [activeTab, setActiveTab] = useState<WorkspaceView>('tickets');
@@ -228,22 +230,20 @@ export function SoloDevSection() {
   };
 
   const demo = useMutation({
-    mutationFn: () => soloDevApi.demo(project),
-    onSuccess: async (res) => {
+    mutationFn: (target:string) => soloDevApi.demo(target),
+    onSuccess: async (res,target) => {
       await refreshAll();
-      openTicket(res.secondRequirementId);
-      toast.success(`演示闭环完成：沉淀 ${res.skillName} v${res.skillVersion}，复用 ${res.reuseCount} 次`);
+      if(currentTicket.current.project===target) openTicket(res.secondRequirementId,target);
+      toast.success(`示例执行返回记录：技能 ${res.skillName} v${res.skillVersion}，复用 ${res.reuseCount} 次`);
     },
     onError: (err) => toast.error(soloDevError(err)),
   });
 
   const intake = useMutation({
-    mutationFn: () => soloDevApi.intake({ source: 'im', from: imFrom.trim() || '@user', text: imText.trim() }, project),
-    onSuccess: (req) => {
-      setImError('');
-      setImText('');
-      cacheRequirement(project, req);
-      openTicket(req.id);
+    mutationFn: (args:{project:string;text:string;from:string}) => soloDevApi.intake({source:'im',from:args.from,text:args.text},args.project),
+    onSuccess: (req,args) => {
+      cacheRequirement(args.project, req);
+      if(currentTicket.current.project===args.project){setImError('');setImText('');openTicket(req.id,args.project);}
       refreshAll();
       toast.success(`IM 工单已接入：${req.title}`);
     },
@@ -282,11 +282,11 @@ export function SoloDevSection() {
   };
   const executionBusy = (id: string) => pendingExecutions.has(keyForExecution(project, id));
   const feedback = useMutation({
-    mutationFn: () => soloDevApi.feedback(selectedId, { rating: Number(rating), comment: comment.trim() }, project),
-    onSuccess: (entry) => {
-      setComment('');
+    mutationFn: (args:{id:string;project:string;rating:number;comment:string}) => soloDevApi.feedback(args.id,{rating:args.rating,comment:args.comment},args.project),
+    onSuccess: (entry,args) => {
+      if(currentTicket.current.project===args.project&&currentTicket.current.id===args.id)setComment('');
       refreshAll();
-      toast.success(entry.appliedToSkill ? '反馈已提炼为经验并回写到技能' : '反馈已记录');
+      toast.success(entry.appliedToSkill ? '服务端记录反馈并标识已应用到技能' : '反馈已记录');
     },
     onError: (err) => toast.error(soloDevError(err)),
   });
@@ -392,11 +392,11 @@ export function SoloDevSection() {
       return;
     }
     setImError('');
-    intake.mutate();
+    intake.mutate({project,text:imText.trim(),from:imFrom.trim()||'@user'});
   };
   const submitFeedback = (e: FormEvent) => {
     e.preventDefault();
-    if (selected) feedback.mutate();
+    if (selected) feedback.mutate({id:selected.id,project,rating:Number(rating),comment:comment.trim()});
   };
 
   const navCounts: Partial<Record<WorkspaceView, number>> = {
@@ -454,7 +454,7 @@ export function SoloDevSection() {
         }
         actions={
           <>
-            <Button size="sm" variant="ghost" onClick={() => demo.mutate()} disabled={demo.isPending}>
+            <Button size="sm" variant="ghost" onClick={() => demo.mutate(project)} disabled={demo.isPending}>
               {demo.isPending ? <LoaderCircle className="animate-spin" /> : <Play />} 演示闭环
             </Button>
             <Button size="sm" variant="outline" onClick={openSystemDialog}>
@@ -684,7 +684,7 @@ export function SoloDevSection() {
                   <SectionEmptyState
                     icon={ListChecks}
                     title="这个系统还没有工单"
-                    description="提交第一条工单，系统会自动拆解、把环境拉取到沙箱开发测试，再发布到 UAT 验收沉淀。"
+                    description="提交第一条工单，系统记录分析、执行和检查证据；发布和安装不由工单阶段证明。"
                     action={{ label: '提交第一条工单', onClick: openCreateTicket }}
                   />
                 ) : filteredTickets.length === 0 ? (
@@ -856,7 +856,7 @@ export function SoloDevSection() {
                 <SectionEmptyState
                   icon={BookOpen}
                   title="还没有沉淀的技能"
-                  description={`交付工单后会把实现经验沉淀为可复用技能，沉淀到团队 ${currentTeam ?? '—'}。`}
+                  description={`项目可以保留经验和技能草稿，目标团队 ${currentTeam ?? '—'}。`}
                 />
               ) : (
                 <ul className="divide-y">
@@ -982,7 +982,7 @@ export function SoloDevSection() {
                   <div><dt className="text-xs text-muted-foreground">执行层</dt><dd className="mt-1 font-mono">{execution?.layer || '云盘工作区'}</dd></div>
                 </dl>
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t bg-muted/30 px-4 py-2.5 text-xs text-muted-foreground">
-                  <span>运行环境、Git 仓库绑定与 UAT 发布进度在「环境与发布」管理。</span>
+                  <span>运行环境、Git 仓库绑定与流程记录在「环境与发布」管理。</span>
                   <Button size="sm" variant="outline" onClick={() => setActiveTab('environment')}>
                     <Server /> 前往环境与发布
                   </Button>

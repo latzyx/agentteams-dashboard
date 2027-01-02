@@ -21,6 +21,7 @@ const noPolling = (err: unknown) => err instanceof ApiError && [401, 403, 404, 4
 function runMessage(run: SoloDurableRun) {
   if (run.status === 'queued') return '已收到后台运行编号，任务正在排队。';
   if (run.status === 'running') return run.cancelRequested ? '取消请求已记录，等待后台确认。' : '后台正在执行，关闭页面不会终止该记录。';
+  if (run.status === 'succeeded' && run.requirementStatus === 'awaiting_review') return '后台准备证据已结束；工单仍待独立审核，未发布或部署。';
   if (run.status === 'succeeded') return run.skillPublicationPending ? '服务端已确认内嵌运行完成，技能草稿已保存，尚未发布共享技能。' : '服务端已确认本次内嵌运行完成。';
   if (run.status === 'cancelled') return '服务端已确认本次运行取消。';
   if (run.status === 'needs_review') return '运行结果需人工核对，不应自动重试。';
@@ -78,8 +79,8 @@ export function DurableRunPanel({
   });
   const runs = query.data ?? [];
   const blocking = runs.some(isDurableRunBlocking);
-  const requirementsEnd = requirement.status === 'done' || requirement.status === 'needs_human'
-    || runs[0]?.status === 'succeeded' || runs[0]?.requirementStatus === 'done' || runs[0]?.requirementStatus === 'needs_human';
+  const requirementsEnd = ['done','needs_human','awaiting_review','delivered'].includes(requirement.status)
+    || runs[0]?.status === 'succeeded' || ['done','needs_human','awaiting_review','delivered'].includes(runs[0]?.requirementStatus??'');
   const authoritative = query.isSuccess && !query.isError && !query.isFetching && !query.isPaused;
   const fingerprint = runs.map(r => r.id + ':' + r.status + ':' + r.stepsCompleted + ':' + r.requirementStatus).join('|');
   useEffect(() => {
@@ -171,7 +172,7 @@ export function DurableRunPanel({
     } catch (err) { setNotice({ warning: true, message: soloDevError(err) }); }
   };
 
-  const canLegacy = authoritative && !blocking && !intent && !busy && !requirementsEnd && environmentKnown && (!externalEnvironment || externalBound) && !!scope.user;
+  const canLegacy = authoritative && !blocking && !intent && !busy && !requirementsEnd && environmentKnown && !externalEnvironment && !!scope.user;
   const requestCancel = (run: SoloDurableRun) => {
     if (!authoritative || busy || busyLock.current || !onlineManager.isOnline() || !isDurableRunActive(run) || run.cancelRequested) return;
     busyLock.current = true;
@@ -189,10 +190,10 @@ export function DurableRunPanel({
         </Button>
       </div>
       <p className="rounded-md bg-muted/40 p-2 text-xs leading-relaxed text-muted-foreground">
-        本轮持久化仅支持 Controller 内嵌工作区闭环（示例项目、回归记录、技能草稿），不执行真实外部 CLI/Git 或 UAT/生产发布。工单阶段名称不等于外部环境验收。
+        持久化后台只准备 Controller 内嵌示例与静态检查证据，之后需独立审核。不执行真实外部 CLI/Git、UAT 或生产发布。
       </p>
       {!environmentKnown && <p className="text-xs text-status-waiting">运行环境尚未确认，暂停新任务和同步流转。</p>}
-      {externalEnvironment && <p className="text-xs text-status-waiting">检测到外部运行环境，后台持久化暂不可用；旧同步模式不会自动接管。{!externalBound && "请先绑定项目运行环境。"}</p>}
+      {externalEnvironment && <p className="text-xs text-status-waiting">检测到外部运行环境。缺少独立执行及测试证据协议，真实外部流转已暂停。{!externalBound && "请先绑定项目运行环境。"}</p>}
       {!scope.user && <p role="alert" className="text-xs text-status-failed">等待当前登录身份确认。</p>}
       {query.isPaused && !query.isError && <p role="status" className="text-xs text-status-waiting">当前连接不可用，显示的是上次读取记录，操作已暂停。</p>}
       {query.isError && (
@@ -237,7 +238,7 @@ export function DurableRunPanel({
       {!requirementsEnd && (
         <div className="space-y-2 border-t pt-3">
           <Button size="sm" variant="outline" className="w-full" disabled={!canLegacy} onClick={onStep}>{nextActionLabel(requirement.status)}（同步单步）</Button>
-          {externalEnvironment && <Button size="sm" variant="outline" className="w-full" disabled={!canLegacy} onClick={onLegacyRun}>外部环境同步流转（非持久化）</Button>}
+          {externalEnvironment && <Button size="sm" variant="outline" className="w-full" disabled={!canLegacy} onClick={onLegacyRun}>外部流转（证据协议待完善）</Button>}
         </div>
       )}
     </section>
