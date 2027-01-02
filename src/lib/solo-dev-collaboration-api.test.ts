@@ -33,3 +33,43 @@ describe('collaboration wire projection',()=>{
   expect(()=>validateTrainingExport({...r,trainingPerformed:true})).toThrow();
  });
 });
+
+import {makeOrchestrationFixture} from './solo-dev-orchestration.test-fixture';
+import {validateCollaborationAuditExport} from './solo-dev-collaboration-api';
+describe('V9 evidence-first projection',()=>{
+ it('keeps actual tool evidence, rejected attempts, corrected trace lineage and accepted structured decisions as distinct records',()=>{
+  const c=makeOrchestrationFixture();const r=validateCollaborationReceipt({collaboration:c},project,requirement).collaboration;
+  expect(r.toolEvidence?.verification.baseline.passedCases).toBe(3);expect(r.toolEvidence?.verification.candidate.passedCases).toBe(8);expect(r.messages).toHaveLength(5);expect(r.attempts).toHaveLength(6);expect(r.attempts?.[0].status).toBe('rejected');expect(r.messages[0].correctionOf).toBe(r.attempts?.[0].message?.traceId);expect(r.objective?.corrections).toBe(1);
+ });
+ it('readably exposes exhausted attempts without fake accepted replies or completion',()=>{
+  const c=makeOrchestrationFixture('needs_review');const r=validateCollaborationReceipt({collaboration:c},project,requirement).collaboration;
+  expect(r.attempts).toHaveLength(3);expect(r.messages).toHaveLength(0);expect(r.objective?.status).toBe('needs_human');
+  expect(()=>validateCollaborationReceipt({collaboration:{...c,status:'succeeded'}},project,requirement)).toThrow();
+ });
+ it('rejects counterfeit attempts, different reviewer response, scope, or inconsistent objective gate',()=>{
+  const c=makeOrchestrationFixture();
+  const mutated=structuredClone(c);mutated.attempts![1].message!.correctionOf='a'.repeat(32);expect(()=>validateCollaborationReceipt({collaboration:mutated},project,requirement)).toThrow();
+  const bad=structuredClone(c);bad.messages[3].structured={action:'explain_only',acknowledgedReview:'approve',response:'wrong'};bad.attempts![4].message=bad.messages[3];expect(()=>validateCollaborationReceipt({collaboration:bad},project,requirement)).toThrow();
+  expect(()=>validateCollaborationReceipt({collaboration:{...c,objective:{...c.objective,corrections:8}}},project,requirement)).toThrow();
+  expect(()=>validateCollaborationReceipt({collaboration:{...c,toolEvidence:undefined}},project,requirement)).toThrow();
+ });
+ it('strips private internals from tool, attempt, and read-only audit export; disallows fabricated training',()=>{
+  const c=makeOrchestrationFixture();const r={schema:'agentteams.solodev.collaboration-audit.v1',project,requirementId:requirement,policy:'evidence-first-v1',collaboration:{...c,toolEvidence:{...c.toolEvidence!,private:'secret-xyz',git:{...c.toolEvidence!.git,path:'secret-xyz'}},attempts:c.attempts!.map(a=>({...a,hidden:'secret-xyz',message:{...a.message!,reasoning:'secret-xyz'}}))},delivery:{state:'awaiting_review',hidden:'secret-xyz'},exportedAt:at,trainingPerformed:false};
+  const audit=validateCollaborationAuditExport(r,project,requirement);expect(audit.trainingPerformed).toBe(false);expect(JSON.stringify(audit)).not.toContain('secret-xyz');
+  expect(()=>validateCollaborationAuditExport({...r,trainingPerformed:true},project,requirement)).toThrow();expect(()=>validateCollaborationAuditExport(r,'foreign',requirement)).toThrow();
+ });
+});
+
+it('V9 accepted reviewer can conditionally skip developer-response turn without a fabricated reply',()=>{
+ const c=makeOrchestrationFixture();c.messages[2].structured={verdict:'approve',humanGate:true,precisionClaimFalse:true,issue:'No further changes'};c.messages[4].replyTo=c.messages[2].traceId;c.messages.splice(3,1);c.attempts!.splice(4,1);c.attempts![5-1].message=c.messages[3];c.reviewVerdict='approve';c.objective={...c.objective!,accepted:4,usedCalls:5,skippedTurns:[{turn:4,reason:'review_approve_no_rework'}]};
+ c.ratings=[{turn:5,rating:'positive',actor:'bob',at}];const parsed=validateCollaborationReceipt({collaboration:c},project,requirement).collaboration;
+ expect(parsed.messages.map(m=>m.turn)).toEqual([1,2,3,5]);expect(parsed.ratings?.[0].turn).toBe(5);expect(parsed.objective?.skippedTurns?.[0].turn).toBe(4);
+});
+it('V9 explicit planner escalation ends the loop after a valid decision, not a failed attempt',()=>{
+ const c=makeOrchestrationFixture();c.messages[0].structured={action:'escalate',plan:'Inspect human escalation',risk:'Could not safely proceed'};c.messages=c.messages.slice(0,1);c.attempts=c.attempts!.slice(0,2);c.attempts[1].message=c.messages[0];c.status='needs_review';c.reviewVerdict=undefined;c.objective={...c.objective!,accepted:1,usedCalls:2,status:'needs_human'};
+ const parsed=validateCollaborationReceipt({collaboration:c},project,requirement).collaboration;expect(parsed.objective?.accepted).toBe(1);expect(parsed.messages).toHaveLength(1);expect(parsed.objective?.failed).toBe(0);
+});
+it('retains V8 historical operational audit without offering new model training',()=>{
+ const audit=validateCollaborationAuditExport({schema:'agentteams.solodev.collaboration-audit.v1',project,requirementId:requirement,policy:'historical-v8',collaboration:model,delivery:{state:'approved'},exportedAt:at,trainingPerformed:false},project,requirement);
+ expect(audit.policy).toBe('historical-v8');expect(audit.collaboration.messages).toHaveLength(5);expect(audit.trainingPerformed).toBe(false);
+});

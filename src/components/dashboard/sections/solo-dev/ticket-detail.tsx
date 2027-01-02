@@ -66,6 +66,9 @@ export function TicketDetail({
   feedbackBusy: boolean;
 }) {
   const timeline = req.timeline ?? [];
+  const localGitEvidence=req.delivery?.mode==='local_verified_fixture';
+  const loopPilot=localGitEvidence&&!!req.delivery?.localCase?.startsWith('github-');
+  const displayStatus=localGitEvidence&&req.status==='planned'?(loopPilot?'待 Agent Loop / 验收取证':'待固定验收'):statusLabels[req.status];
   const [validation, setValidation] = useState('');
   const submitFeedback = (e: FormEvent) => {
     e.preventDefault();
@@ -78,7 +81,7 @@ export function TicketDetail({
   };
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_17rem]">
+    <div className={'grid gap-5 '+(req.delivery?.mode==='local_verified_fixture'&&req.delivery.localCase?.startsWith('github-')?'':'xl:grid-cols-[minmax(0,1fr)_17rem]')}>
       {/* 主栏：工单内容、环境进度与交互记录（GitHub issue / Linear 详情页结构） */}
       <div className="min-w-0 space-y-4">
         <section className={`${panel} space-y-3 p-5`}>
@@ -88,7 +91,7 @@ export function TicketDetail({
                 <SheetTitle asChild>
                   <h2 className="text-lg font-semibold tracking-tight">{req.title}</h2>
                 </SheetTitle>
-                <StatusPill status={req.status} label={statusLabels[req.status]} />
+                <StatusPill status={req.status} label={displayStatus} />
               </div>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                 <span className="font-mono">{req.id}</span>
@@ -125,11 +128,12 @@ export function TicketDetail({
           )}
         </section>
 
+        {req.delivery?.mode==='local_verified_fixture'&&req.delivery.localCase?.startsWith('github-')&&<ModelCollaborationPanel key={'collaboration:'+JSON.stringify([project,req.id])} req={req} project={project}/>}
         <section className={`${panel} space-y-3 p-5`} aria-label="环境与发布进度">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm font-medium">环境与发布</div>
             <span className="text-xs text-muted-foreground">
-              {req.session ? `Git 沙箱 · ${req.session.sandbox || req.session.branch}` : '云盘工作区（无需 Git）'}
+              {localGitEvidence?'受控真 Git 项目 · 固定参考候选（非动态沙箱）':req.session ? `Git 沙箱 · ${req.session.sandbox || req.session.branch}` : '云盘工作区（无需 Git）'}
             </span>
           </div>
           <ol className="grid gap-2 sm:grid-cols-4">
@@ -161,7 +165,7 @@ export function TicketDetail({
             })}
           </ol>
           <p className="rounded-lg bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-            {lifecycleNote(req.status)}
+            {localGitEvidence&&req.status==='planned'?(loopPilot?'计划已记录，等待独立工具取证及 Agent Loop；并不代表已开始生成代码。':'计划已记录，等待固定独立验收。'):lifecycleNote(req.status)}
           </p>
           <p className="text-xs text-muted-foreground">以上只显示工单内部阶段；外部 CLI/Git、实际 UAT 和生产发布需要独立证据。</p>
           {req.status === 'needs_human' && (
@@ -171,7 +175,7 @@ export function TicketDetail({
           )}
         </section>
 
-        <ModelCollaborationPanel key={'collaboration:'+JSON.stringify([project,req.id])} req={req} project={project}/>
+        {!(req.delivery?.mode==='local_verified_fixture'&&req.delivery.localCase?.startsWith('github-'))&&<ModelCollaborationPanel key={'collaboration:'+JSON.stringify([project,req.id])} req={req} project={project}/>}
 
         <DeliveryReviewPanel key={JSON.stringify([project, req.id])} req={req} project={project} />
 
@@ -280,7 +284,7 @@ export function TicketDetail({
           <dl className="space-y-2 p-4 text-xs">
             <div className="flex items-center justify-between gap-2">
               <dt className="text-muted-foreground">状态</dt>
-              <dd><StatusPill status={req.status} label={statusLabels[req.status]} /></dd>
+              <dd><StatusPill status={req.status} label={displayStatus} /></dd>
             </div>
             <div className="flex items-center justify-between gap-2">
               <dt className="text-muted-foreground">优先级</dt>

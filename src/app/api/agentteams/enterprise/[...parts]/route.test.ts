@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { GET, POST, PUT, DELETE } from './route';
+import { makeOrchestrationFixture, orchestrationAt } from '@/lib/solo-dev-orchestration.test-fixture';
 import {
   __resetSessionStoreForTests,
   createSession,
@@ -444,6 +445,18 @@ describe('enterprise proxy route authorization', () => {
     upstream.mockResolvedValueOnce(Response.json({id:'req-1',title:'existing',collaboration:{credential:'sensitive'}}));
     const got=await GET(req(base.join('/'),{cookie:admin,headers:sameOrigin}),ctx(...base));
     expect(await got.json()).toEqual({id:'req-1',title:'existing'});
+  });
+
+  it('exposes V9 operational audit only with scoped admin GET, never raw provider internals or writes',async()=>{
+    const admin=sessionCookie('admin',1),member=sessionCookie('bob',2,{kind:'matrix',token:'syt_bob'});
+    const parts=['solo-dev','projects','pytimeparse-pilot','requirements','req-1','collaboration','audit-export'];
+    expect((await GET(req(parts.join('/'),{cookie:member,headers:sameOrigin}),ctx(...parts))).status).toBe(403);
+    expect((await GET(req(parts.join('/'),{headers:sameOrigin}),ctx(...parts))).status).toBe(401);
+    expect((await POST(req(parts.join('/'),{method:'POST',cookie:admin,headers:sameOrigin,body:'{}'}),ctx(...parts))).status).toBe(404);
+    expect(upstream).not.toHaveBeenCalled();
+    const c=makeOrchestrationFixture('needs_review');const audit={schema:'agentteams.solodev.collaboration-audit.v1',project:c.project,requirementId:c.requirementId,policy:c.policy,collaboration:{...c,privatePrompt:'not-public',attempts:c.attempts!.map(a=>({...a,privateReasoning:'not-public'}))},delivery:{state:'blocked'},exportedAt:orchestrationAt,trainingPerformed:false};
+    upstream.mockResolvedValueOnce(Response.json(audit));const res=await GET(req(parts.join('/'),{cookie:admin,headers:sameOrigin}),ctx(...parts));expect(res.status).toBe(200);const parsed=await res.json();expect(parsed.collaboration.objective.status).toBe('needs_human');expect(JSON.stringify(parsed)).not.toContain('not-public');
+    upstream.mockResolvedValueOnce(Response.json({...audit,requirementId:'other'}));expect((await GET(req(parts.join('/'),{cookie:admin,headers:sameOrigin}),ctx(...parts))).status).toBe(502);
   });
 
   it('scopes fixed local verification and delivery to named projects and admin requests', async () => {

@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Textarea } from '@/components/ui/textarea';
 import { CopyButton } from '@/components/dashboard/copy-button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import { ApiError } from '@/lib/api-error';
 import { soloDevApi, type SoloDeliveryEvidence, type SoloRequirement } from '@/lib/solo-dev-api';
 import { formatTime, panel } from './solo-dev-ui';
+import { projectLocalToolEvidence } from '@/lib/solo-dev-evidence-validation';
 import { VerifiedProjectEvidence, validLocalEvidence } from './verified-project-evidence';
 import { useCollaborationView } from './use-collaboration-view';
 import { collaborationPilot } from './model-collaboration-panel';
@@ -26,6 +28,7 @@ function scopedEvidence(value:SoloRequirement, id:string, project:string){
 }
 function validEvidence(d: SoloDeliveryEvidence | undefined) {
   if (!d || !Object.hasOwn(states,d.state) || !['embedded_demo','external_unverified','local_verified_fixture'].includes(d.mode)) return false;
+  if(d.resolution!==undefined&&(d.resolution!=='accept_verified_reference'||typeof d.resolutionReason!=='string'||d.resolutionReason.trim().length<12||d.resolutionReason.length>300||d.state!=='approved'||d.mode!=='local_verified_fixture')||(d.resolutionReason!==undefined&&!d.resolution))return false;
   const contributors=d.contributors??[];
   if (!Array.isArray(contributors) || contributors.length>256 || !contributors.every(c=>typeof c==='string'&&!!c)) return false;
   const files = d.files ?? [];
@@ -57,7 +60,8 @@ export function DeliveryReviewPanel({req, project}:{req:SoloRequirement;project:
   const [confirm,setConfirm]=useState<{decision:'approve'|'reject'|'verify'|'deliver';revision:string}|null>(null);
   const [notice,setNotice]=useState<{text:string;warn:boolean}|null>(null);
   const [uncertain,setUncertain]=useState(false);
-  useEffect(()=>{current.current=scope;setConfirm(null);setNotice(null);setUncertain(false);return()=>{current.current='';};},[scope]);
+  const [resolutionReason,setResolutionReason]=useState('');
+  useEffect(()=>{current.current=scope;setConfirm(null);setNotice(null);setUncertain(false);setResolutionReason('');return()=>{current.current='';};},[scope]);
   const query=useQuery({
     queryKey:['solo-dev','delivery-evidence',scope],
     enabled:!!username,
@@ -73,25 +77,31 @@ export function DeliveryReviewPanel({req, project}:{req:SoloRequirement;project:
   const evidence=data?.delivery;
   const fresh=query.isSuccess && !query.isFetching && !query.isError && !query.isPaused;
   const local=evidence?.mode==='local_verified_fixture';
-  const eligible=fresh && data?.status==='awaiting_review' && evidence?.state==='awaiting_review' && (evidence.mode==='embedded_demo'||local) &&
+  const baseEligible=fresh && data?.status==='awaiting_review' && evidence?.state==='awaiting_review' && (evidence.mode==='embedded_demo'||local) &&
     !!evidence.revision && !!username && username!==evidence.author && !evidence.contributors?.includes(username) && !uncertain && !working;
   const modelPilot=collaborationPilot(req);
   const collaboration=useCollaborationView(project,req.id,modelPilot);
   const collaborationReady=!modelPilot||(collaboration.fresh&&(collaboration.view?.required===false||collaboration.view?.collaboration?.status==='succeeded'));
+  const orchestration=collaboration.view?.collaboration;
+  const evidenceFirst=orchestration?.policy==='evidence-first-v1';
+  const matchesTool=(value:SoloDeliveryEvidence|undefined)=>{if(!evidenceFirst)return true;try{return !!orchestration?.toolEvidence&&JSON.stringify(projectLocalToolEvidence(value))===JSON.stringify(projectLocalToolEvidence(orchestration.toolEvidence));}catch{return false;}};
+  const requiresResolution=evidenceFirst&&['changes_requested','undetermined'].includes(orchestration.reviewVerdict??'');
+  const eligible=baseEligible&&(!modelPilot||collaborationReady)&&matchesTool(evidence);
+  const validResolution=resolutionReason.trim().length>=12&&resolutionReason.trim().length<=300;
   const canVerify=collaborationReady&&local&&fresh&&data?.status==='planned'&&evidence.state==='draft'&&!uncertain&&!working;
-  const canDeliver=local&&fresh&&data?.status==='approved_for_delivery'&&evidence.state==='approved'&&!!evidence.revision&&evidence.publication?.status!=='published'&&!uncertain&&!working&&!!username&&(mode==='controller-token'||username===evidence.reviewer);
-  const confirmEnabled=confirm?.decision==='verify'?canVerify:confirm?.decision==='deliver'?canDeliver:eligible;
+  const canDeliver=local&&fresh&&(!modelPilot||collaborationReady)&&matchesTool(evidence)&&data?.status==='approved_for_delivery'&&evidence.state==='approved'&&!!evidence.revision&&evidence.publication?.status!=='published'&&!uncertain&&!working&&!!username&&(mode==='controller-token'||username===evidence.reviewer);
+  const confirmEnabled=confirm?.decision==='verify'?canVerify:confirm?.decision==='deliver'?canDeliver:eligible&&(confirm?.decision!=='approve'||!requiresResolution||validResolution);
   const submit=async()=>{
     const action=confirm;
     if (!action || !confirmEnabled || (action.decision!=='verify'&&action.revision!==evidence?.revision) || busy.current) return;
     busy.current=true;setWorking(true);setNotice(null);
     try {
-      const receipt=action.decision==='verify'?await soloDevApi.verifyLocal(req.id,project):action.decision==='deliver'?await soloDevApi.deliverLocal(req.id,project,action.revision):await soloDevApi.reviewDelivery(req.id,project,action.revision,action.decision);
+      const receipt=action.decision==='verify'?await soloDevApi.verifyLocal(req.id,project):action.decision==='deliver'?await soloDevApi.deliverLocal(req.id,project,action.revision):await (action.decision==='approve'&&requiresResolution?soloDevApi.reviewDelivery(req.id,project,action.revision,action.decision,{resolution:'accept_verified_reference',resolutionReason:resolutionReason.trim()}):soloDevApi.reviewDelivery(req.id,project,action.revision,action.decision));
       const read=await soloDevApi.requirement(req.id,project);
       if(!scopedEvidence(receipt,req.id,project)||!scopedEvidence(read,req.id,project)||!validEvidence(read.delivery)||!validEvidence(receipt.delivery)||!read.delivery||!receipt.delivery||receipt.delivery.mode!==read.delivery.mode||receipt.status!==read.status||receipt.delivery.state!==read.delivery.state||receipt.delivery.revision!==read.delivery.revision)throw new Error('操作回执与独立读回不一致');
       let message='',warning=false;
       if(action.decision==='verify'){
-        if(read.delivery.mode!=='local_verified_fixture'||!['awaiting_review','blocked'].includes(read.delivery.state)||
+        if(read.delivery.mode!=='local_verified_fixture'||!['awaiting_review','blocked'].includes(read.delivery.state)||read.delivery.state==='awaiting_review'&&(!matchesTool(read.delivery)||!matchesTool(receipt.delivery))||
           read.status!==(read.delivery.state==='awaiting_review'?'awaiting_review':'needs_human'))throw new Error('验收回执状态不匹配');
         if(read.delivery.state==='awaiting_review')message='真实基线失败及候选通过已记录，独立读回一致；等待实名审核，尚未交付。';
         else{message='控制器未通过独立验收，工单阻塞；未交付。';warning=true;}
@@ -103,6 +113,7 @@ export function DeliveryReviewPanel({req, project}:{req:SoloRequirement;project:
         else{message='交付回执未确认。仅在刷新后人工使用同一证据版本核对，不自动重发。';warning=true;if(current.current===scope)setUncertain(true);}
       }else{
         const expected=action.decision==='approve'?'approved':'rejected';
+        if(action.decision==='approve'&&requiresResolution&&(read.delivery.resolution!=='accept_verified_reference'||read.delivery.resolutionReason!==resolutionReason.trim()||receipt.delivery.resolution!==read.delivery.resolution||receipt.delivery.resolutionReason!==read.delivery.resolutionReason))throw new Error('人工处置依据未独立读回');
         if(read.delivery.state!==expected||read.delivery.revision!==action.revision||receipt.delivery.reviewer!==read.delivery.reviewer||
           read.status!==(expected==='approved'?(read.delivery.mode==='local_verified_fixture'?'approved_for_delivery':'done'):'needs_human'))throw new Error('审核回执状态不匹配');
         message=expected==='approved'?(read.delivery.mode==='local_verified_fixture'?'独立审核通过且服务器读回一致；候选仍待独立交付，未写入镜像。':'独立审核通过且服务器读回一致；仅认可内嵌示例证据，不代表外部交付或发布。'):'独立驳回且服务器读回一致；原工单转人工阻塞。返工需新建工单，不自动重试。';
@@ -137,11 +148,13 @@ export function DeliveryReviewPanel({req, project}:{req:SoloRequirement;project:
         <div className="grid gap-2 sm:grid-cols-2"><div><dt className="text-muted-foreground">提交人</dt><dd className="break-all">{evidence.author??'未记录'}</dd></div><div><dt className="text-muted-foreground">独立审核人</dt><dd className="break-all">{evidence.reviewer??'待审核'}</dd></div></div>
         {!!evidence.contributors?.length&&<div><dt className="text-muted-foreground">执行参与人（不具备本次独立审核资格）</dt><dd className="break-all">{evidence.contributors.join('、')}</dd></div>}
         {evidence.reviewedAt&&<div><dt className="text-muted-foreground">审核时间</dt><dd>{formatTime(evidence.reviewedAt)}</dd></div>}
+        {evidence.resolution&&<div><dt className="font-medium">具名审核处置依据（认可已验证参考修复）</dt><dd className="whitespace-pre-wrap break-words">{evidence.resolutionReason}</dd></div>}
       </dl>
+      {evidenceFirst&&evidence.state!=='draft'&&evidence.state!=='blocked'&&!matchesTool(evidence)&&<p role="alert" className="rounded border p-2 text-status-waiting">冻结证据与 Agent Loop 实际工具记录不一致，审核及交付暂停，须人工核对。</p>}
       {evidence.reason&&<p className="break-words text-status-waiting">{evidence.reason}</p>}
       {local&&<VerifiedProjectEvidence evidence={evidence}/>}
-      {local&&evidence.state==='draft'&&modelPilot&&!collaborationReady&&<p className="rounded border bg-muted/30 p-2 text-status-waiting">需先读取模型协作能力；若已配置，等待真实角色协作完成后才能执行独立验收。</p>}
-      {local&&evidence.state==='draft'&&<Button size="sm" disabled={!canVerify} onClick={()=>setConfirm({decision:'verify',revision:''})}>运行固定独立验收</Button>}
+      {local&&evidence.state==='draft'&&modelPilot&&!collaborationReady&&<p className="rounded border bg-muted/30 p-2 text-status-waiting">需先取得真实的结构化角色核验结果；后台失败、人工阻塞或读取异常时不得跳过。</p>}
+      {local&&evidence.state==='draft'&&<Button size="sm" disabled={!canVerify} onClick={()=>setConfirm({decision:'verify',revision:''})}>{evidenceFirst?'核对并冻结工具证据':'运行固定独立验收'}</Button>}
       {local&&evidence.state==='approved'&&evidence.publication?.status!=='published'&&<><p className="text-muted-foreground">仅该次实名审核人可执行同一冻结证据的隔离交付；共享令牌和其他管理员不能代办。</p><Button size="sm" disabled={!canDeliver} onClick={()=>setConfirm({decision:'deliver',revision:evidence.revision!})}>{evidence.publication?.status==='unknown'||(evidence.publication?.status==='pending'&&!!evidence.publication.ref)?'核对同一候选交付':'确认候选交付'}</Button></>}
       {!local&&<><div><h4 className="font-medium">文件证据（{evidence.files?.length??0}）</h4>
         <ul className="mt-1.5 space-y-1.5">{evidence.files?.map(f=><li key={f.path} className="rounded border p-2"><span className="break-all font-medium">{f.path}</span><div className="mt-1 flex items-start gap-1"><code className="min-w-0 flex-1 break-all text-muted-foreground">{f.sha256}</code><CopyButton text={f.sha256} label={`复制文件摘要 ${f.path}`}/></div></li>)}</ul>
@@ -152,14 +165,15 @@ export function DeliveryReviewPanel({req, project}:{req:SoloRequirement;project:
         {!evidence.checks?.length&&<p className="text-muted-foreground">无已记录的检查结果</p>}
       </div>
       </>}
-      {evidence.state==='awaiting_review'&&<><p className="text-muted-foreground">仅未参与提交及执行的实名 L1 管理员可审核；共享管理员令牌不能充当独立审核人。名义登录角色不是资格证明，以 Controller 当前身份核验为准。审核将绑定当前证据版本。</p><div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={!eligible} onClick={()=>setConfirm({decision:'approve',revision:evidence.revision!})}>审核通过</Button>
+      {evidence.state==='awaiting_review'&&<><p className="text-muted-foreground">仅未参与提交及执行的实名 L1 管理员可审核；共享管理员令牌不能充当独立审核人。名义登录角色不是资格证明，以 Controller 当前身份核验为准。审核将绑定当前证据版本。</p>{requiresResolution&&<p className="rounded border bg-muted/25 p-2 text-status-waiting">模型给出修改或不确定意见。具名审核人必须明确记录处置依据，才能认可已实际测量的参考修复；不是接受模型意见或自动合并。</p>}<div className="flex flex-wrap gap-2">
+        <Button size="sm" disabled={!eligible} onClick={()=>{setResolutionReason('');setConfirm({decision:'approve',revision:evidence.revision!});}}>审核通过</Button>
         <Button variant="outline" size="sm" disabled={!eligible} onClick={()=>setConfirm({decision:'reject',revision:evidence.revision!})}>驳回证据</Button>
       </div></>}
     </div>}
     {notice&&<p role={notice.warn?'alert':'status'} className={notice.warn?'text-xs text-status-waiting':'text-xs text-status-done'}>{notice.text}</p>}
     <Dialog open={!!confirm} onOpenChange={v=>{if(!v&&!working)setConfirm(null);}}>
-      <DialogContent className="max-w-md"><DialogTitle>{confirm?.decision==='approve'?'确认独立审核通过':confirm?.decision==='reject'?'确认驳回证据':confirm?.decision==='verify'?'确认运行固定独立验收':'确认写入隔离交付镜像'}</DialogTitle><DialogDescription>{confirm?.decision==='verify'?'只运行运维预先配置的本地固定验收程序，不接收自定义命令或仓库。':'只处理以下冻结证据版本，不会部署，不会合并 Git，也不会自动发布技能。'}</DialogDescription>
+      <DialogContent className="max-w-md"><DialogTitle>{confirm?.decision==='approve'?'确认独立审核通过':confirm?.decision==='reject'?'确认驳回证据':confirm?.decision==='verify'?'确认运行固定独立验收':'确认写入隔离交付镜像'}</DialogTitle><DialogDescription>{confirm?.decision==='verify'?(evidenceFirst?'核对先前真实测量证据与当前固定 Git 对象，再冻结验收版本；不会盲目重跑工具。':'只运行运维预先配置的本地固定验收程序，不接收自定义命令或仓库。'):'只处理以下冻结证据版本，不会部署，不会合并 Git，也不会自动发布技能。'}</DialogDescription>
+        {confirm?.decision==='approve'&&requiresResolution&&<div className="space-y-1"><label htmlFor="solodev-resolution-reason" className="text-sm font-medium">独立人工处置依据（12–300 字符）</label><Textarea id="solodev-resolution-reason" maxLength={300} value={resolutionReason} onChange={e=>setResolutionReason(e.target.value)} placeholder="根据实际测试证据说明为什么接受已验证参考修复"/><div className="text-xs text-muted-foreground">{resolutionReason.trim().length}/300</div></div>}
         <code className="break-all text-xs">{confirm?.revision}</code>
         {confirm&&confirm.decision!=='verify'&&confirm.revision!==evidence?.revision&&<p role="alert">证据版本已经改变，请关闭后重新审核。</p>}
         <DialogFooter><Button variant="outline" disabled={working} onClick={()=>setConfirm(null)}>返回</Button><Button disabled={!confirmEnabled||(confirm?.decision!=='verify'&&confirm?.revision!==evidence?.revision)} onClick={()=>void submit()}>{confirm?.decision==='verify'?'确认验收':confirm?.decision==='deliver'?'确认交付':'确认审核'}</Button></DialogFooter>

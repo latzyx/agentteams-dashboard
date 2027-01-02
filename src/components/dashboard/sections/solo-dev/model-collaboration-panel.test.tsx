@@ -34,14 +34,13 @@ describe('model collaboration workbench',()=>{
   view.mockRejectedValue(new ApiError('forbidden',403,'/collaboration'));fireEvent.click(screen.getByRole('button',{name:'刷新协作记录'}));
   expect(await screen.findByText(/已隐藏此前读取/)).toBeVisible();expect(screen.queryByText('public actual model reply 0')).not.toBeInTheDocument();
  });
- it('requires original named review and explicit opt-in to create draft/export',async()=>{
+ it('requires original named review and explicit opt-in to create draft without new training exports',async()=>{
   value.collaboration=structuredClone(model);const delivered={...req,status:'done' as const,delivery:{...req.delivery!,state:'approved' as const,reviewer:'bob',publication:{status:'published' as const}}};
   draft.mockImplementation(async()=>{value.collaboration!.learningDraft={id:'skill-id',status:'draft',content:'review lesson draft',publicationStatus:'not_published',author:'bob',createdAt:at};return value.collaboration!;});
-  exp.mockResolvedValue({schema:'agentteams.solodev.training-example.v1',model:'qwen',examples:messages.map(m=>({role:m.role,model:m.model,instruction:'public',response:m.content,outputSha256:m.outputSha256,label:'unrated_requires_review' as const})),score:3,trainingPerformed:false,screeningRequired:true});
+
   draw(delivered);const b=await screen.findByRole('button',{name:'沉淀学习草稿'});await waitFor(()=>expect(b).toBeEnabled());
   fireEvent.click(b);expect(draft).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'确认仅保存草稿'}));expect(await screen.findByText('review lesson draft')).toBeVisible();
-  const e=await screen.findByRole('button',{name:'导出脱敏训练样本'});await waitFor(()=>expect(e).toBeEnabled());fireEvent.click(e);expect(exp).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'确认只导出样本'}));
-  expect(await screen.findByText(/trainingPerformed: false/)).toBeVisible();expect(screen.getByRole('button',{name:'下载 JSON 样本'})).toBeVisible();
+  expect(screen.queryByRole('button',{name:'导出脱敏训练样本'})).not.toBeInTheDocument();expect(exp).not.toHaveBeenCalled();
  });
  it('reports distinct model aliases but never asserts weights if artifact evidence missing',async()=>{
   value.collaboration={...model,reviewerModel:'reviewer-local',messages:messages.map(m=>m.role==='reviewer'?{...m,model:'reviewer-local',providerModel:'reviewer-local'}:m)};
@@ -58,12 +57,29 @@ describe('model collaboration workbench',()=>{
  it('requires explicit human rating and independently reads the same immutable annotation',async()=>{
   value.collaboration=structuredClone(model);const delivered={...req,status:'done' as const,delivery:{...req.delivery!,state:'approved' as const,reviewer:'bob',publication:{status:'published' as const}}};
   rate.mockImplementation(async(_project,_req,turn,rating)=>{value.collaboration!.ratings=[{turn,rating,actor:'bob',at}];return value.collaboration!;});
-  draw(delivered);const buttons=await screen.findAllByRole('button',{name:'负向样本'});fireEvent.click(buttons[0]);expect(rate).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button',{name:'确认标注'}));expect(await screen.findByText(/人工样本标注已独立读回确认/)).toBeVisible();expect(screen.getByText(/人工标注：负向样本/)).toBeVisible();
-  expect(rate).toHaveBeenCalledExactlyOnceWith(project,req.id,1,'negative');expect(screen.getAllByRole('button',{name:'负向样本'})).toHaveLength(4);
+  draw(delivered);const buttons=await screen.findAllByRole('button',{name:'需要改进'});fireEvent.click(buttons[0]);expect(rate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'确认标注'}));expect(await screen.findByText(/人工运营反馈已独立读回确认/)).toBeVisible();expect(screen.getByText(/人工标注：需要改进/)).toBeVisible();
+  expect(rate).toHaveBeenCalledExactlyOnceWith(project,req.id,1,'negative');expect(screen.getAllByRole('button',{name:'需要改进'})).toHaveLength(4);
  });
  it('shows failure without fabricated turns or unsafe retries',async()=>{
   value.collaboration={...model,status:'failed',messages:messages.slice(0,1),reviewVerdict:undefined,learningDraft:undefined,failure:{turn:2,role:'developer',code:'provider_unavailable'},reward:{score:0,positive:1,penalties:1,basis:'bounded_role_response_count'}};
   draw();expect(await screen.findByText(/provider_unavailable/)).toBeVisible();expect(screen.queryByText('public actual model reply 1')).not.toBeInTheDocument();expect(screen.queryByRole('button',{name:'启动真实角色协作'})).not.toBeInTheDocument();
+ });
+});
+
+import {makeOrchestrationFixture} from '@/lib/solo-dev-orchestration.test-fixture';
+describe('V9 Agent Loop operational evidence',()=>{
+ it('shows real tool facts separately from model replies, and expands a compact role correction timeline',async()=>{
+  value.collaboration=makeOrchestrationFixture();draw();
+  expect(await screen.findByRole('region',{name:'实际工具测量证据'})).toBeVisible();expect(screen.getByText('3/8')).toBeVisible();expect(screen.getByText('8/8')).toBeVisible();expect(screen.getByText('4.1m = 250s')).toBeVisible();expect(screen.getByText('4.1m = 246s')).toBeVisible();
+  const planner=screen.getByRole('button',{name:/规划.*2\/3 次实际尝试/});expect(planner).toHaveAttribute('aria-pressed','false');fireEvent.click(planner);
+  expect(screen.getByText('字段缺失')).toBeVisible();expect(screen.getByText('预期：risk field')).toBeVisible();expect(screen.getByText('模型给出：absent')).toBeVisible();expect(screen.getByText('尝试 2/3')).toBeVisible();expect(screen.getByText(/纠正上一尝试 Trace/)).toBeVisible();
+  fireEvent.click(screen.getByRole('tab',{name:'调用链路'}));const call=await screen.findByRole('button',{name:/查看调用 尝试发出模型调用 第1阶段尝试1/});fireEvent.click(call);expect(screen.getByRole('dialog')).toBeVisible();expect(screen.getByText('公开角色任务')).toBeVisible();expect(screen.getByText('Inspect fixed tool evidence')).toBeVisible();expect(screen.getByText('本事件 Trace')).toBeVisible();fireEvent.click(screen.getByRole('button',{name:'关闭详情'}));
+  fireEvent.click(screen.getByRole('tab',{name:'代码与测试证据'}));expect(screen.getByText('工程参考补丁 · 非模型生成')).toBeVisible();expect(screen.getByText('+fixed()')).toBeVisible();expect(screen.getByText('-old()')).toBeVisible();
+  expect(screen.queryByRole('button',{name:'导出脱敏训练样本'})).not.toBeInTheDocument();expect(screen.queryByRole('region',{name:'实际会话计分'})).not.toBeInTheDocument();
+ });
+ it('escalates capped contradictions and never marks unexecuted downstream phases done',async()=>{
+  value.collaboration=makeOrchestrationFixture('needs_review');draw();
+  expect(await screen.findByText('已停止，需人工处理')).toBeVisible();expect(screen.getByText(/后台已经停止/)).toBeVisible();expect(screen.getByText('尝试 3/3')).toBeVisible();expect(screen.getAllByText('未执行')).toHaveLength(4);expect(screen.queryByRole('button',{name:'启动真实角色协作'})).not.toBeInTheDocument();
  });
 });

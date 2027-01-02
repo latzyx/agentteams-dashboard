@@ -84,6 +84,8 @@ export interface SoloDeliveryEvidence {
   contributors?: string[];
   reviewer?: string;
   reviewedAt?: string;
+  resolution?: 'accept_verified_reference';
+  resolutionReason?: string;
   files?: { path: string; sha256: string }[];
   checks?: CheckResult[];
   reason?: string;
@@ -512,8 +514,8 @@ export const soloDevApi = {
     soloRequest<SoloRequirement>(scoped('requirements/' + encodeURIComponent(id), project), { signal }),
   verifyLocal: (id:string,project:string) => post<SoloRequirement>(scoped('requirements/' + encodeURIComponent(id) + '/verify-local',project),{}),
   deliverLocal: (id:string,project:string,revision:string) => post<SoloRequirement>(scoped('requirements/' + encodeURIComponent(id) + '/deliver-local',project),{revision}),
-  reviewDelivery: (id: string, project: string, revision: string, decision: 'approve' | 'reject') =>
-    post<SoloRequirement>(scoped('requirements/' + encodeURIComponent(id) + '/review', project), { revision, decision }),
+  reviewDelivery: (id: string, project: string, revision: string, decision: 'approve' | 'reject', resolution?:{resolution:'accept_verified_reference';resolutionReason:string}) =>
+    post<SoloRequirement>(scoped('requirements/' + encodeURIComponent(id) + '/review', project), { revision, decision,...resolution }),
   create: (body: { title: string; body?: string; tags?: string[]; priority?: string }, project?: string) =>
     post<SoloRequirement>(scoped('requirements', project), body),
   intake: (body: { source?: string; from?: string; text: string }, project?: string) =>

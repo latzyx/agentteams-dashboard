@@ -3,7 +3,7 @@ import { getSessionFromRequest } from '@/lib/dashboard-session';
 import { controllerApiUrl, enterpriseUrl, sameSite, statefulWorkspace } from '@/lib/enterprise-server';
 import { getAuthToken } from '../../proxy-helper';
 import { validateMcpAuditPage, utcDay, type McpAuditFilter } from '@/lib/mcp-governance-api';
-import { validateCollaborationView,validateCollaborationReceipt,validateTrainingExport } from '@/lib/solo-dev-collaboration-api';
+import { validateCollaborationView,validateCollaborationReceipt,validateTrainingExport,validateCollaborationAuditExport } from '@/lib/solo-dev-collaboration-api';
 
 // Fixed API surface, no request-supplied backend, token, cookies or redirect.
 // Never replay a write on connection loss. Key creation returns a secret once.
@@ -23,7 +23,7 @@ const soloBase = 'solo-dev\/(projects\/' + soloProject + '\/)?';
 const soloRuns = soloBase + 'requirements/' + taskID + '/runs';
 const submitSoloRun = new RegExp('^' + soloRuns + '$');
 const collaborationPath='solo-dev/projects/('+soloProject+')/requirements/('+taskID+')/';
-const collaborationAction=new RegExp('^'+collaborationPath+'(collaboration|collaborations|collaboration/training-export|collaboration/learning-draft|collaboration/rating)$');
+const collaborationAction=new RegExp('^'+collaborationPath+'(collaboration|collaborations|collaboration/training-export|collaboration/learning-draft|collaboration/rating|collaboration/audit-export)$');
 const operations: Record<string, RegExp> = {
   GET: new RegExp(
     '^(me|organization|resources|sessions|autoscale|endpoints|cloud|cloud\/vpcs\/[a-zA-Z0-9_-]+\/connectivity|remote-agents|images|mcp|mcp/audit|mcp\/[a-z0-9-]+\/tools|im\/options|im\/channels|im\/channels\/' +
@@ -47,7 +47,7 @@ const operations: Record<string, RegExp> = {
       '\/git\/(status|diff)|solo-dev\/config|solo-dev\/projects|' + soloBase +
       '(overview|requirements|skills|learning|workspace|binding|refine(\/' + taskID + ')?)|solo-dev\/(projects\/' + soloProject + '\/)?requirements\/' +
       taskID +
-      '|' + collaborationPath + 'collaboration|solo-dev/task-center|' + soloRuns + '(/' + taskID + ')?' +
+      '|' + collaborationPath + '(collaboration|collaboration/audit-export)|solo-dev/task-center|' + soloRuns + '(/' + taskID + ')?' +
       '|sync-sources|sync-sources\/' +
       syncSourceID +
       '|sync-sources\/' +
@@ -214,7 +214,7 @@ async function forward(
       if(!upstream.ok)return Response.json({error:'协作控制面请求失败 (HTTP '+upstream.status+')'},{status:upstream.status,headers});
       try{
         const raw=await upstream.json();
-        const safe=operation==='collaboration'?validateCollaborationView(raw,project,requirement):operation==='collaborations'||operation==='collaboration/learning-draft'||operation==='collaboration/rating'?validateCollaborationReceipt(raw,project,requirement):validateTrainingExport(raw);
+        const safe=operation==='collaboration'?validateCollaborationView(raw,project,requirement):operation==='collaboration/audit-export'?validateCollaborationAuditExport(raw,project,requirement):operation==='collaborations'||operation==='collaboration/learning-draft'||operation==='collaboration/rating'?validateCollaborationReceipt(raw,project,requirement):validateTrainingExport(raw);
         return Response.json(safe,{status:upstream.status,headers});
       }catch{return Response.json({error:'Controller 协作证据响应无法确认'},{status:502,headers});}
     }

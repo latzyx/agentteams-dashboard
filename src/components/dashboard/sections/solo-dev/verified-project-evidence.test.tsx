@@ -65,3 +65,22 @@ describe('real local Git project evidence flow',()=>{
   delete e.publication;e.verification!.baseline.exitCode=0;e.verification!.baseline.passed=true;expect(validLocalEvidence(e)).toBe(false);
  });
 });
+
+import {collaborationApi} from '@/lib/solo-dev-collaboration-api';
+import {makeOrchestrationFixture} from '@/lib/solo-dev-orchestration.test-fixture';
+describe('V9 independent human decision gate',()=>{
+ it('requires an explicit reason when structured reviewer asks changes, and reads exact resolution back',async()=>{
+  value=make('awaiting_review');value.delivery!.localCase='github-fixture';
+  const c=makeOrchestrationFixture('succeeded','oa-sla','req-1');const collaboration=vi.spyOn(collaborationApi,'view').mockResolvedValue({enabled:true,required:true,collaboration:c});
+  value.delivery!.git=structuredClone(c.toolEvidence!.git);value.delivery!.verification=structuredClone(c.toolEvidence!.verification);
+  const reason='接受固定参考补丁，已仔细核对实际独立验收证据';
+  review.mockImplementation(async(_id,_project,_revision,_decision,resolution)=>{value=make('approved');value.delivery!.localCase='github-fixture';value.delivery!.git=structuredClone(c.toolEvidence!.git);value.delivery!.verification=structuredClone(c.toolEvidence!.verification);value.delivery!.resolution=resolution?.resolution;value.delivery!.resolutionReason=resolution?.resolutionReason;return read();});
+  try{draw();const approve=await screen.findByRole('button',{name:'审核通过'});await waitFor(()=>expect(approve).toBeEnabled());fireEvent.click(approve);
+  const confirm=screen.getByRole('button',{name:'确认审核'});expect(confirm).toBeDisabled();fireEvent.change(screen.getByLabelText(/独立人工处置依据/),{target:{value:'短'}});expect(confirm).toBeDisabled();fireEvent.change(screen.getByLabelText(/独立人工处置依据/),{target:{value:reason}});expect(confirm).toBeEnabled();fireEvent.click(confirm);
+  expect(await screen.findByText(/具名审核处置依据（认可已验证参考修复）/)).toBeVisible();expect(screen.getByText(reason)).toBeVisible();expect(review).toHaveBeenCalledExactlyOnceWith('req-1','oa-sla',rev,'approve',{resolution:'accept_verified_reference',resolutionReason:reason});expect(deliver).not.toHaveBeenCalled();}finally{collaboration.mockRestore();}
+ });
+ it('never permits verification when the loop reached the correction cap',async()=>{
+  value=make();value.delivery!.localCase='github-fixture';const collaboration=vi.spyOn(collaborationApi,'view').mockResolvedValue({enabled:true,required:true,collaboration:makeOrchestrationFixture('needs_review','oa-sla','req-1')});
+  try{draw();const button=await screen.findByRole('button',{name:'核对并冻结工具证据'});await waitFor(()=>expect(button).toBeDisabled());expect(screen.getByText(/后台失败、人工阻塞/)).toBeVisible();expect(verify).not.toHaveBeenCalled();}finally{collaboration.mockRestore();}
+ });
+});
