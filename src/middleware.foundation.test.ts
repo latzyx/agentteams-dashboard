@@ -4,7 +4,7 @@ import { NextRequest } from 'next/server';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { middleware } from './middleware';
+import { middleware,isControllerProxiedPath } from './middleware';
 import { POST as auditWrite } from './app/api/agentteams/audit/route';
 import { createSession, __resetSessionStoreForTests, SESSION_COOKIE_NAME, type ControllerCredential } from '@/lib/dashboard-session';
 import { __resetWecomIdentityCacheForTests } from '@/lib/wecom-identity-cache';
@@ -118,4 +118,18 @@ describe('Dashboard middleware → local audit authorization contract', () => {
     expect((await auditWrite(new NextRequest(localUrl, { method: 'POST', body }))).status).toBe(403);
     expect(await listAuditEvents()).toEqual([]);
   });
+});
+
+it('recognizes Team Skill release as Controller-authorized without weakening legacy local Skill storage routes', async()=>{
+  expect(isControllerProxiedPath('/api/agentteams/skill-releases')).toBe(true);
+  expect(isControllerProxiedPath('/api/agentteams/skill-releases/skill-one/actions')).toBe(true);
+  expect(isControllerProxiedPath('/api/agentteams/skills')).toBe(false);
+  const request=new NextRequest('https://dashboard.fixture/api/agentteams/skill-releases?team=alpha',{headers:{cookie:loginCookie({kind:'matrix',token:'human-fixture'},2),'x-agentteams-user':'spoof','x-agentteams-user-level':'3'}});
+  const upstream=vi.fn();vi.stubGlobal('fetch',upstream);
+  const accepted=await middleware(request);
+  expect(accepted.status).toBe(200);
+  expect(accepted.headers.get('x-middleware-request-x-agentteams-user')).toBe('verified-user');
+  expect(accepted.headers.get('x-middleware-request-x-agentteams-user-level')).toBe('2');
+  expect(upstream).not.toHaveBeenCalled();
+  expect((await middleware(new NextRequest('https://dashboard.fixture/api/agentteams/skill-releases?team=alpha'))).status).toBe(401);
 });

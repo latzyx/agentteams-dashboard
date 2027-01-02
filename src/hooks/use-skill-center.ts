@@ -1,6 +1,13 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { agentteamsApi } from '@/lib/agentteams-api';
 import type { SkillEntry } from '@/lib/skill-center-types';
+import { useAgentTeamsStore } from '@/lib/agentteams-store';
+
+function useSkillIdentity() {
+  const user=useAgentTeamsStore(s=>s.sessionUser),level=useAgentTeamsStore(s=>s.userLevel),mode=useAgentTeamsStore(s=>s.sessionMode),url=useAgentTeamsStore(s=>s.controllerUrl);
+  let scope='configured-controller';try{const parsed=new URL(url);scope=parsed.origin+parsed.pathname;}catch{/* configured backend */}
+  return JSON.stringify([user,level,mode,scope]);
+}
 
 export function useSkills(search?: string, source?: 'custom' | 'nacos' | 'builtin' | null, page?: number, pageSize?: number, { enabled = true }: { enabled?: boolean } = {}) {
   const params = new URLSearchParams();
@@ -9,9 +16,10 @@ export function useSkills(search?: string, source?: 'custom' | 'nacos' | 'builti
   params.set('page', String(page || 1));
   params.set('pageSize', String(pageSize || 200));
   const query = params.toString();
+  const identity=useSkillIdentity();
 
   return useQuery<{ skills: SkillEntry[]; total: number }, Error>({
-    queryKey: ['agentteams-skills', query],
+    queryKey: ['agentteams-skills', identity, query],
     enabled,
     queryFn: () => agentteamsApi.listSkills(query),
     placeholderData: { skills: [], total: 0 },
@@ -20,8 +28,9 @@ export function useSkills(search?: string, source?: 'custom' | 'nacos' | 'builti
 }
 
 export function useSkill(name: string) {
+  const identity=useSkillIdentity();
   return useQuery<SkillEntry | null>({
-    queryKey: ['agentteams-skill', name],
+    queryKey: ['agentteams-skill', identity, name],
     queryFn: () => agentteamsApi.getSkill(name).catch(() => null),
     enabled: !!name,
     placeholderData: null,

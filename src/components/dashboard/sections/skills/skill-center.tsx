@@ -12,6 +12,7 @@ import { SectionEmptyState } from '@/components/dashboard/section-empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,6 +37,7 @@ interface SkillCenterProps {
 }
 
 export function SkillCenter({ onRefresh, mcpServers = [] }: SkillCenterProps) {
+  const canManage = useAgentTeamsStore(s => s.userLevel) === 3;
   const [search, setSearch] = useState('');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'custom' | 'nacos' | 'builtin'>('all');
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -70,10 +72,10 @@ export function SkillCenter({ onRefresh, mcpServers = [] }: SkillCenterProps) {
   }, [refetch, onRefresh]);
 
   const handleDelete = useCallback(async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !canManage) return;
     await deleteMutation.mutateAsync(deleteTarget.name);
     setDeleteTarget(null);
-  }, [deleteTarget, deleteMutation]);
+  }, [deleteTarget, deleteMutation, canManage]);
 
   const handleUploadSuccess = useCallback((skill: SkillEntry) => {
     if (skill.source === 'custom') {
@@ -104,7 +106,8 @@ export function SkillCenter({ onRefresh, mcpServers = [] }: SkillCenterProps) {
             <option value="all">全部来源</option><option value="builtin">内置</option><option value="custom">自定义</option><option value="nacos">Nacos</option>
           </NativeSelect>
         </div>}
-        actions={<><Button variant="outline" size="sm" onClick={() => setNacosConfigOpen(true)}>配置 Nacos</Button><Button size="sm" onClick={() => setUploadOpen(true)}>上传技能</Button></>} />
+        actions={canManage && <><Button variant="outline" size="sm" onClick={() => setNacosConfigOpen(true)}>配置 Nacos</Button><Button size="sm" onClick={() => setUploadOpen(true)}>上传技能</Button></>} />
+      {!canManage&&<p className="text-xs text-muted-foreground">当前角色仅浏览原技能包目录；管理、分发及删除由管理员执行。</p>}
 
       {isError && (
         <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
@@ -127,7 +130,7 @@ export function SkillCenter({ onRefresh, mcpServers = [] }: SkillCenterProps) {
                   : undefined
               }
               action={
-                skills.length === 0 && mcpServers.length === 0
+                canManage && skills.length === 0 && mcpServers.length === 0
                   ? { label: '上传技能', onClick: () => setUploadOpen(true) }
                   : undefined
               }
@@ -172,9 +175,9 @@ export function SkillCenter({ onRefresh, mcpServers = [] }: SkillCenterProps) {
                   <td className="p-3 text-right">
                     <div className="flex items-center justify-end gap-1">
                       <Button variant="ghost" size="sm" onClick={() => setDetailSkill(skill)}>详情</Button>
-                      {skill.source === 'custom' && <Button variant="ghost" size="sm" onClick={() => setEditingSkill(skill)}>编辑</Button>}
-                      <Button variant="ghost" size="sm" onClick={() => setDistributeSkill(skill)}>分发</Button>
-                      {skill.source === 'custom' && <ResourceListMenu label={`更多操作 ${skill.name}`} items={[{ label: '删除技能', onSelect: () => setDeleteTarget(skill) }]} />}
+                      {canManage && skill.source === 'custom' && <Button variant="ghost" size="sm" onClick={() => setEditingSkill(skill)}>编辑</Button>}
+                      {canManage && <Button variant="ghost" size="sm" onClick={() => setDistributeSkill(skill)}>分发</Button>}
+                      {canManage && skill.source === 'custom' && <ResourceListMenu label={`更多操作 ${skill.name}`} items={[{ label: '删除技能', onSelect: () => setDeleteTarget(skill) }]} />}
 
                     </div>
                   </td>
@@ -225,20 +228,20 @@ export function SkillCenter({ onRefresh, mcpServers = [] }: SkillCenterProps) {
       )}
 
       <SkillUploadDialog
-        open={uploadOpen}
+        open={canManage&&uploadOpen}
         onOpenChange={setUploadOpen}
         onSuccess={handleUploadSuccess}
       />
 
       <NacosConfigDialog
-        open={nacosConfigOpen}
+        open={canManage&&nacosConfigOpen}
         onOpenChange={setNacosConfigOpen}
       />
 
       <SkillEditDialog
         key={editingSkill?.name ?? 'closed'}
         skill={editingSkill}
-        open={!!editingSkill}
+        open={canManage&&!!editingSkill}
         onOpenChange={(open) => !open && setEditingSkill(null)}
         onSuccess={handleRefresh}
       />
@@ -251,11 +254,11 @@ export function SkillCenter({ onRefresh, mcpServers = [] }: SkillCenterProps) {
 
       <SkillDistributeToWorkerDialog
         skillName={distributeSkill?.name ?? ''}
-        open={!!distributeSkill}
+        open={canManage&&!!distributeSkill}
         onOpenChange={(open) => !open && setDistributeSkill(null)}
       />
 
-      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+      <AlertDialog open={canManage&&!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>确认删除</AlertDialogTitle>

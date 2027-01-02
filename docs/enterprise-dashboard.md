@@ -208,6 +208,15 @@ Content-Type: application/json
 - GET `/api/v1/enterprise/mcp/audit`：`day` UTC 日期；`server/worker/actor/action/status/traceId` 精确过滤；`limit`、不透明游标。返回 `scope=mcp_platform`、`storage=oss`，显示平台自身 grant/revoke/call 的 pending/succeeded/denied/failed，而非 Higress 全量流量、模型 Token 或全部平台操作。扫至边界 `scanLimited=true` 即使无匹配仍须继续下一页；接口未支持、权限拒绝、连接问题不能显示为真实空集合。
 - 服务端代理只投影审计合同中的脱敏元数据（身份、角色、服务/Worker、已核验工具标识、策略版本、HTTP/耗时等），固定原因代码，未知字段、原始输入输出、密钥与任意上游错误内容不透传到浏览器。源中没有 Trace 或其他元数据时不推断填充。平台普通操作审计的缓存按账户、级别及 Controller 隔离，权限变化隐藏旧记录。
 
+## 5.11 团队技能版本发布治理（数字员工能力第一切片）
+
+- 资产中心 → 技能 → 团队技能发布治理；使用真实 Controller Team CR 名称及当前身份的 Team 范围，不推断集团/部门/空间/员工级运行权限。传统技能包目录、既有 Worker 副本与分发流程仍是独立路径，不宣称已被本版策略撤回或管控。本版不安装或执行 Skill，不修改 Higress 网关。
+- `/api/agentteams/skill-releases` 同源代理对应 Controller `/api/v1/skill-releases`，必须显式 Team；完整控制面仅信任服务端返回 `permissions`：Admin 可起草、发布及撤销；L2 本团队起草/下载；Leader 本团队当前版本下载；未授权身份由 Controller 拒绝。Dashboard 只作便利门禁，不能把角色标签当真实权限。
+- ZIP 起草最多8 MiB压缩包、8 MiB解压内容、256文件、目录深度6，Team最多32个受控技能，每Skill最多32个不可变版本与128条操作事件（服务端拒绝超限，历史不自动丢弃）。新技能初始修订为空，新增版本/审核发布/撤销带已读取的精确修订。发布审核者不得是版本起草者，扫描为真实 pass/warn 才允许服务端审核；草稿、扫描待确认、旧包同名冲突不能冒充已发布。
+- 版本编号是规范化内容包 SHA-256，当前已发布版本指针、扫描和审核记录均从 Controller 返回。发布或撤销后必须独立读回同Team/Skill及修订；409/断线均不自动重发，不将另一个操作者的状态变化声明为本次成功。
+- 下载使用当前发布版本及修订；过期/已撤销/未发布版本不能再走受控下载。只接收与版本匹配的服务端规范化内容摘要 `X-AgentTeams-Skill-Digest`，它不是传输ZIP字节散列；上传或下载均不代表 Worker安装。下载授权Trace回执可复制；Admin/L2 可按服务端游标查询持久授权日志（并非浏览器传输完成证据）。发布/撤销事件编号与 Trace ID 分开显示。
+- 代理限定路径和过滤、绑定实际登录Controller凭据，不允许浏览器指定任意上游或自动重放写入。未知响应字段、任意上游错误内容不透传；账号/角色/Controller/Team 缓存隔离。原技能包浏览保留，但非管理员隐藏原上传/编辑/分发/删除操作。
+
 ## 6.1 本地审计写入和持久任务
 
 - 每个 Dashboard 实例的本地 JSONL 路径由单进程独占；追加、轮转与读取序列化，归档名含毫秒时间、序列与随机后缀，不覆盖同日历史归档。支持读取旧版日期归档。使用支持 hardlink 的本地卷（例如 Linux ext4/NTFS）。不要让多个实例共享活跃日志文件。

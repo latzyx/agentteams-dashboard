@@ -1,6 +1,8 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SkillCenter } from './skill-center';
+import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import { TooltipProvider } from '@/components/ui/tooltip';
 const update = vi.hoisted(() => vi.fn());
 vi.mock('@/hooks/use-skill-center', () => ({
@@ -25,4 +27,15 @@ it('loads existing fields when opening the editor and discards cancelled edits',
  open();
  expect((screen.getByPlaceholderText('输入技能描述...') as HTMLInputElement).value).toBe('Existing description');
  expect(update).not.toHaveBeenCalled();
+});
+
+it('retains legacy catalog read-only for members and removes management actions after demotion', () => {
+ useAgentTeamsStore.setState({userLevel:3});
+ render(<TooltipProvider><SkillCenter /></TooltipProvider>);
+ expect(screen.getByRole('button',{name:'上传技能'})).toBeVisible();
+ act(()=>useAgentTeamsStore.setState({userLevel:2}));
+ expect(screen.getByText('test-skill')).toBeVisible();
+ expect(screen.getByRole('button',{name:'详情'})).toBeVisible();
+ for(const label of ['上传技能','配置 Nacos','编辑','分发']) expect(screen.queryByRole('button',{name:label})).toBeNull();
+ act(()=>useAgentTeamsStore.setState({userLevel:3}));
 });

@@ -49,6 +49,7 @@ const PUBLIC_PATHS = [
 // CR on each request, so middleware skips its duplicate `/api/v1/me` check.
 const CONTROLLER_PROXIED_PREFIXES = [
   '/api/agentteams/enterprise',
+  '/api/agentteams/skill-releases',
   '/api/agentteams/workers',
   '/api/agentteams/teams',
   '/api/agentteams/humans',
