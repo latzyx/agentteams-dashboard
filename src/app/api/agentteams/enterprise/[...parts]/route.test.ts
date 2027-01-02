@@ -371,6 +371,10 @@ describe('enterprise proxy route authorization', () => {
       ['POST', ['solo-dev', 'projects', 'web', 'requirements']],
       ['POST', ['solo-dev', 'projects', 'web', 'demo']],
       ['POST', ['solo-dev', 'projects', 'web', 'requirements', 'req-1', 'step']],
+      ['GET', ['solo-dev', 'binding']],
+      ['POST', ['solo-dev', 'binding']],
+      ['GET', ['solo-dev', 'projects', 'web', 'binding']],
+      ['POST', ['solo-dev', 'projects', 'web', 'binding']],
     ] as const) {
       upstream.mockResolvedValueOnce(Response.json({ ok: true }));
       const handler = method === 'GET' ? GET : POST;
@@ -404,7 +408,7 @@ describe('enterprise proxy route authorization', () => {
       );
       expect(res.status).toBe(404);
     }
-    expect(upstream).toHaveBeenCalledTimes(6);
+    expect(upstream).toHaveBeenCalledTimes(10);
   });
 
   it('whitelists solo-dev runtime config read/write for admins only', async () => {

@@ -40,6 +40,34 @@ export interface TimelineEvent {
   detail?: string;
 }
 
+export interface SoloRepoRef {
+  kind?: string;
+  url?: string;
+  path?: string;
+}
+
+/** 项目维度的独立运行环境绑定（§12.4：执行层 + 仓库来源 + 基线分支）。 */
+export interface SoloExecutionConfig {
+  layer?: string;
+  source?: SoloRepoRef;
+  baseBranch?: string;
+}
+
+export interface SoloBindingView {
+  execution?: SoloExecutionConfig | null;
+}
+
+/** 工单在执行层里的分支 / 沙箱会话信息（§12.2）。 */
+export interface SoloExecSession {
+  id: string;
+  branch: string;
+  baseSha?: string;
+  head?: string;
+  sandbox?: string;
+  processId?: string;
+  generation?: number;
+}
+
 export interface SoloRequirement {
   id: string;
   title: string;
@@ -56,6 +84,9 @@ export interface SoloRequirement {
   featureKey?: string;
   healAttempts: number;
   blockReason?: string;
+  session?: SoloExecSession;
+  refineId?: string;
+  refineRole?: string;
   plan: PlanStep[];
   runs: RunRecord[];
   timeline: TimelineEvent[];
@@ -184,6 +215,7 @@ export const sourceLabels: Record<string, string> = {
   dashboard: 'Dashboard',
   im: 'IM 消息',
   demo: '一键演示',
+  refine: '技能精炼',
 };
 
 async function soloRequest<T>(path: string, init?: RequestInit): Promise<T> {
@@ -240,6 +272,9 @@ export const soloDevApi = {
   workspace: async (project?: string) =>
     (await soloRequest<{ files: WorkspaceFile[] }>(scoped('workspace', project))).files,
   demo: (project?: string) => post<DemoResult>(scoped('demo', project)),
+  binding: (project?: string) => soloRequest<SoloBindingView>(scoped('binding', project)),
+  bind: (body: { repo: SoloRepoRef; baseBranch?: string }, project?: string) =>
+    post<SoloBindingView>(scoped('binding', project), body),
   config: () => soloRequest<SoloConfigView>('config'),
   saveConfig: (input: SoloConfigInput) =>
     soloRequest<SoloConfigView>('config', { method: 'PUT', body: JSON.stringify(input) }),

@@ -38,7 +38,8 @@ const req = {
   tags: ['表单', '校验'], priority: 'P0', status: 'done',
   createdAt: '2027-01-01T00:00:00Z', updatedAt: '2027-01-01T00:01:00Z',
   skillName: 'solo-form-validation', matchedSkills: [],
-  healAttempts: 1, plan: [], runs: [], timeline: [],
+  healAttempts: 1, plan: [], runs: [],
+  timeline: [{ at: '2027-01-01T00:00:30Z', actor: '回归自修', action: '交付', detail: '检查项全部通过' }],
 };
 
 function mockApi() {
@@ -65,6 +66,17 @@ function mockApi() {
     }
     if (call.method === 'GET' && path.includes('/learning')) return Response.json({ learning: [] });
     if (call.method === 'GET' && path.includes('/workspace')) return Response.json({ files: [] });
+    if (path.includes('/binding')) {
+      if (call.method === 'POST') {
+        const body = (call.body ?? {}) as { repo?: unknown; baseBranch?: string };
+        return Response.json({ execution: { layer: 'git-sandbox', source: body.repo, baseBranch: body.baseBranch } });
+      }
+      return Response.json({
+        execution: path.includes('/projects/web/')
+          ? null
+          : { layer: 'git-sandbox', source: { kind: 'remote', url: 'https://git.local/demo.git' }, baseBranch: 'main' },
+      });
+    }
     if (call.method === 'POST' && path.includes('/feedback')) return Response.json({ id: 'learn-1', requirementId: 'req-1', skillName: 'solo-form-validation', kind: 'feedback', rating: 2, summary: '修正提示', appliedToSkill: true, at: req.updatedAt });
     if (call.method === 'POST' && path.includes('/intake')) return Response.json({ ...req, id: 'req-2', source: 'im', status: 'planned' });
     if (call.method === 'POST' && path.includes('/requirements')) return Response.json({ ...req, id: 'req-new', status: 'planned' });
@@ -100,8 +112,10 @@ describe('一人开发团队页面', () => {
   it('展示闭环统计与需求详情，并能提交学习反馈', async () => {
     mockApi();
     view();
-    expect((await screen.findAllByText('为表单增加必填项校验')).length).toBeGreaterThan(0);
-    expect(screen.getByRole('tab', { name: /技能沉淀/ })).toBeInTheDocument();
+    await screen.findByText('工单清单 (1)');
+    fireEvent.click(screen.getByRole('button', { name: '工单 为表单增加必填项校验' }));
+    expect(await screen.findByRole('heading', { name: '为表单增加必填项校验' })).toBeInTheDocument();
+    expect(screen.getByText('交互记录（1）')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('满意度评分'), { target: { value: '2' } });
     fireEvent.change(screen.getByLabelText('纠正或评价'), { target: { value: '修正：提示要定位到字段' } });
     fireEvent.click(screen.getByRole('button', { name: '提交反馈' }));
@@ -112,11 +126,8 @@ describe('一人开发团队页面', () => {
     mockApi();
     view();
     await screen.findByText('工单清单 (1)');
-    fireEvent.mouseDown(screen.getByRole('tab', { name: /技能沉淀/ }), { button: 0 });
     expect(await screen.findByText('solo-form-validation')).toBeInTheDocument();
     expect(screen.getByText(/提示定位到字段/)).toBeInTheDocument();
-
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'IM 接入与示例系统' }), { button: 0 });
     fireEvent.change(screen.getByLabelText('IM 消息内容'), { target: { value: '请为表单增加校验提示' } });
     fireEvent.click(screen.getByRole('button', { name: '从 IM 文本生成需求' }));
     await waitFor(() => expect(calls.some(c => c.method === 'POST' && c.url.includes('/intake'))).toBe(true));
@@ -138,7 +149,41 @@ describe('一人开发团队页面', () => {
     );
     expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/requirements/'))).toBe(true);
     expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/skills/'))).toBe(true);
+    expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/binding/'))).toBe(true);
   });
+
+  it('工单清单为列表，点击进入详情查看交互记录并可返回', async () => {
+    mockApi();
+    view();
+    const row = await screen.findByRole('button', { name: '工单 为表单增加必填项校验' });
+    expect(screen.getByText('工单清单 (1)')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '为表单增加必填项校验' })).not.toBeInTheDocument();
+    fireEvent.click(row);
+    expect(await screen.findByRole('heading', { name: '为表单增加必填项校验' })).toBeInTheDocument();
+    expect(screen.getByText('交互记录（1）')).toBeInTheDocument();
+    expect(screen.getByText('检查项全部通过')).toBeInTheDocument();
+    expect(screen.queryByText('执行 / 回归 / 自修记录')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /返回工单清单/ }));
+    await waitFor(() => expect(screen.getByText('工单清单 (1)')).toBeInTheDocument());
+    expect(screen.queryByRole('heading', { name: '为表单增加必填项校验' })).not.toBeInTheDocument();
+  });
+
+  it('系统运行环境：展示独立 Git 仓库绑定并可提交绑定', async () => {
+    mockApi();
+    view();
+    expect(await screen.findByText(/运行环境与 Git 仓库（默认系统）/)).toBeInTheDocument();
+    expect(await screen.findByText(/https:\/\/git.local\/demo.git/)).toBeInTheDocument();
+    expect(screen.getByText('基线分支')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /修改仓库绑定/ }));
+    fireEvent.change(screen.getByLabelText('仓库地址'), { target: { value: 'https://git.local/new.git' } });
+    fireEvent.change(screen.getByLabelText('基线分支'), { target: { value: 'develop' } });
+    fireEvent.click(screen.getByRole('button', { name: /保存绑定/ }));
+    await waitFor(() => {
+      const post = calls.find(c => c.method === 'POST' && c.url.includes('/solo-dev/binding'));
+      expect(post?.body).toEqual({ repo: { kind: 'remote', url: 'https://git.local/new.git' }, baseBranch: 'develop' });
+    });
+  });
+
 
   it('多项目：作为新项目提交首条需求自动建档，非法项目名不发请求', async () => {
     mockApi();
