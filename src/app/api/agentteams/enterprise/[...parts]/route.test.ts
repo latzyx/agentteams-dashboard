@@ -421,6 +421,31 @@ describe('enterprise proxy route authorization', () => {
     expect(upstream).toHaveBeenCalledTimes(19);
   });
 
+  it('projects collaboration responses, authenticates named scope and forwards only creation idempotency', async()=>{
+    const admin=sessionCookie('admin',1),member=sessionCookie('bob',2,{kind:'matrix',token:'syt_bob'});
+    const base=['solo-dev','projects','pytimeparse-pilot','requirements','req-1'];
+    const read=[...base,'collaboration'],create=[...base,'collaborations'];
+    const at='2027-01-02T00:00:00Z';
+    const record={id:'run-'+'a'.repeat(32),project:'pytimeparse-pilot',requirementId:'req-1',actor:'admin',status:'queued',model:'qwen',source:'configured_loopback_model',createdAt:at,updatedAt:at,messages:[],credential:'secret-to-strip'};
+    expect((await GET(req(read.join('/'),{cookie:member,headers:sameOrigin}),ctx(...read))).status).toBe(403);
+    expect((await GET(req(read.join('/'),{headers:sameOrigin}),ctx(...read))).status).toBe(401);
+    expect((await POST(req(create.join('/'),{method:'POST',cookie:admin,headers:sameOrigin}),ctx(...create))).status).toBe(400);
+    expect(upstream).not.toHaveBeenCalled();
+    upstream.mockResolvedValueOnce(Response.json({collaboration:record},{status:202}));
+    const response=await POST(req(create.join('/'),{method:'POST',cookie:admin,headers:{...sameOrigin,'idempotency-key':'exact-fixed-key'}}),ctx(...create));
+    expect(response.status).toBe(202);expect(JSON.stringify(await response.json())).not.toContain('secret-to-strip');
+    expect(upstream.mock.calls.at(-1)?.[1].headers['Idempotency-Key']).toBe('exact-fixed-key');
+    upstream.mockResolvedValueOnce(Response.json({enabled:false,required:true,collaboration:record}));
+    const get=await GET(req(read.join('/'),{cookie:admin,headers:{...sameOrigin,'idempotency-key':'not-forwarded'}}),ctx(...read));
+    expect(get.status).toBe(200);expect((await get.json()).required).toBe(true);expect(upstream.mock.calls.at(-1)?.[1].headers['Idempotency-Key']).toBeUndefined();
+    upstream.mockResolvedValueOnce(Response.json({enabled:true,required:true,collaboration:{...record,project:'other'}}));
+    expect((await GET(req(read.join('/'),{cookie:admin,headers:sameOrigin}),ctx(...read))).status).toBe(502);
+    // Ordinary requirement detail must not expose embedded raw collaboration internals.
+    upstream.mockResolvedValueOnce(Response.json({id:'req-1',title:'existing',collaboration:{credential:'sensitive'}}));
+    const got=await GET(req(base.join('/'),{cookie:admin,headers:sameOrigin}),ctx(...base));
+    expect(await got.json()).toEqual({id:'req-1',title:'existing'});
+  });
+
   it('scopes fixed local verification and delivery to named projects and admin requests', async () => {
     const admin=sessionCookie('admin',1), member=sessionCookie('bob',2,{kind:'matrix',token:'syt_bob'});
     for(const action of ['verify-local','deliver-local']){

@@ -15,6 +15,7 @@ import {
 } from '@/lib/solo-dev-api';
 import { StatusPill } from './status-pill';
 import { DeliveryReviewPanel } from './delivery-review-panel';
+import { ModelCollaborationPanel } from './model-collaboration-panel';
 import { DurableRunPanel } from './durable-run-panel';
 import {
   chip, formatTime, LIFECYCLE_STEPS, lifecycleIndex, muted, panel, panelHead,
@@ -170,16 +171,18 @@ export function TicketDetail({
           )}
         </section>
 
+        <ModelCollaborationPanel key={'collaboration:'+JSON.stringify([project,req.id])} req={req} project={project}/>
+
         <DeliveryReviewPanel key={JSON.stringify([project, req.id])} req={req} project={project} />
 
-        <section className={`${panel} space-y-3 p-5`} aria-label="交互记录">
+        <section className={`${panel} space-y-3 p-5`} aria-label="工单操作流水">
           <div className="flex items-center gap-1.5 text-sm font-medium">
             <MessageSquareText className="size-4 text-muted-foreground" />
-            <span>交互记录（{timeline.length}）</span>
+            <span>工单操作流水（{timeline.length}）</span>
           </div>
           {timeline.length === 0 ? (
             <p className="rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground">
-              暂无交互记录，接单后会记录每一步动作。
+              暂无工单操作记录。此处不是模型之间的对话或推理日志。
             </p>
           ) : (
             <ol className="relative ml-1 space-y-4 border-l pl-5">
@@ -204,7 +207,8 @@ export function TicketDetail({
 
         {(req.plan ?? []).length > 0 && (
           <section className={`${panel} space-y-3 p-5`}>
-            <div className="text-sm font-medium">角色任务拆解（{req.plan.length} 步）</div>
+            <div className="text-sm font-medium">计划角色与任务（{req.plan.length} 步）</div>
+            <p className="text-xs text-muted-foreground">以下是计划责任角色，不证明对应模型实际执行或相互审核。</p>
             <ol className="space-y-2">
               {(req.plan ?? []).map((step) => (
                 <li key={step.step} className="rounded-lg border p-3 text-xs">

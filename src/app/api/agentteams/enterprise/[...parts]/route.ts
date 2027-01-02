@@ -3,6 +3,7 @@ import { getSessionFromRequest } from '@/lib/dashboard-session';
 import { controllerApiUrl, enterpriseUrl, sameSite, statefulWorkspace } from '@/lib/enterprise-server';
 import { getAuthToken } from '../../proxy-helper';
 import { validateMcpAuditPage, utcDay, type McpAuditFilter } from '@/lib/mcp-governance-api';
+import { validateCollaborationView,validateCollaborationReceipt,validateTrainingExport } from '@/lib/solo-dev-collaboration-api';
 
 // Fixed API surface, no request-supplied backend, token, cookies or redirect.
 // Never replay a write on connection loss. Key creation returns a secret once.
@@ -21,6 +22,8 @@ const soloProject = '[a-z][a-z0-9-]{2,63}';
 const soloBase = 'solo-dev\/(projects\/' + soloProject + '\/)?';
 const soloRuns = soloBase + 'requirements/' + taskID + '/runs';
 const submitSoloRun = new RegExp('^' + soloRuns + '$');
+const collaborationPath='solo-dev/projects/('+soloProject+')/requirements/('+taskID+')/';
+const collaborationAction=new RegExp('^'+collaborationPath+'(collaboration|collaborations|collaboration/training-export|collaboration/learning-draft|collaboration/rating)$');
 const operations: Record<string, RegExp> = {
   GET: new RegExp(
     '^(me|organization|resources|sessions|autoscale|endpoints|cloud|cloud\/vpcs\/[a-zA-Z0-9_-]+\/connectivity|remote-agents|images|mcp|mcp/audit|mcp\/[a-z0-9-]+\/tools|im\/options|im\/channels|im\/channels\/' +
@@ -44,7 +47,7 @@ const operations: Record<string, RegExp> = {
       '\/git\/(status|diff)|solo-dev\/config|solo-dev\/projects|' + soloBase +
       '(overview|requirements|skills|learning|workspace|binding|refine(\/' + taskID + ')?)|solo-dev\/(projects\/' + soloProject + '\/)?requirements\/' +
       taskID +
-      '|solo-dev/task-center|' + soloRuns + '(/' + taskID + ')?' +
+      '|' + collaborationPath + 'collaboration|solo-dev/task-center|' + soloRuns + '(/' + taskID + ')?' +
       '|sync-sources|sync-sources\/' +
       syncSourceID +
       '|sync-sources\/' +
@@ -60,7 +63,7 @@ const operations: Record<string, RegExp> = {
       soloProject +
       '\/)?requirements\/' +
       taskID +
-      '/(step|run|feedback|review)|solo-dev\\/projects\\/' + soloProject + '\\/requirements\\/' + taskID + '/(verify-local|deliver-local)|' + soloRuns + '(/' + taskID + '/cancel)?)$',
+      '/(step|run|feedback|review)|solo-dev\\/projects\\/' + soloProject + '\\/requirements\\/' + taskID + '/(verify-local|deliver-local)|' + collaborationPath + '(collaborations|collaboration/training-export|collaboration/learning-draft|collaboration/rating)|' + soloRuns + '(/' + taskID + '/cancel)?)$',
   ),
   DELETE: new RegExp(
     '^(sessions\/[a-f0-9]{32}|cloud\/vpcs\/[a-zA-Z0-9_-]+|remote-agents\/[a-z0-9-]+|images\/[a-z0-9-]+|im\/channels\/' +
@@ -187,7 +190,7 @@ async function forward(
     const body = method === 'POST' || method === 'PUT' ? await readBoundedBody(request, limit) : undefined;
     const query = allowedQuery(request, path).toString().replace(/\+/g, '%20');
     const upstreamHeaders: Record<string, string> = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token };
-    if (method === 'POST' && submitSoloRun.test(path)) {
+    if (method === 'POST' && (submitSoloRun.test(path)||collaborationAction.exec(path)?.[3]==='collaborations')) {
       const key = request.headers.get('idempotency-key');
       if (!key || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(key)) return Response.json({ error: '后台执行必须提供有效的 Idempotency-Key' }, { status: 400, headers });
       upstreamHeaders['Idempotency-Key'] = key;
@@ -205,6 +208,16 @@ async function forward(
         ),
       ]),
     });
+    const collaborationMatch=collaborationAction.exec(path);
+    if(collaborationMatch){
+      const [,project,requirement,operation]=collaborationMatch;
+      if(!upstream.ok)return Response.json({error:'协作控制面请求失败 (HTTP '+upstream.status+')'},{status:upstream.status,headers});
+      try{
+        const raw=await upstream.json();
+        const safe=operation==='collaboration'?validateCollaborationView(raw,project,requirement):operation==='collaborations'||operation==='collaboration/learning-draft'||operation==='collaboration/rating'?validateCollaborationReceipt(raw,project,requirement):validateTrainingExport(raw);
+        return Response.json(safe,{status:upstream.status,headers});
+      }catch{return Response.json({error:'Controller 协作证据响应无法确认'},{status:502,headers});}
+    }
     if (method === 'GET' && path === 'mcp/audit') {
       // Never forward arbitrary audit payload fields, upstream error bodies,
       // input/output or credentials to the browser, even if an older/malformed
@@ -223,6 +236,22 @@ async function forward(
       } catch {
         return Response.json({ error: 'Controller MCP 审计响应无法确认' }, { status: 502, headers });
       }
+    }
+    // New collaboration transcripts have a dedicated validated projection.
+    // Older requirement/list routes keep their existing contract but never
+    // forward embedded collaboration internals (including unknown provider fields).
+    if(upstream.ok&&upstream.status!==204&&/^solo-dev(?:\/projects\/[a-z][a-z0-9-]{2,63})?\/requirements(?:\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:\/(?:step|run|review|verify-local|deliver-local))?)?$/.test(path)){
+      try{
+        const raw=await upstream.json();
+        const withoutCollaboration=(value:unknown):unknown=>{
+          if(!value||typeof value!=='object'||Array.isArray(value))return value;
+          const {collaboration:_collaboration,...safe}=value as Record<string,unknown>;
+          void _collaboration;
+          if(Array.isArray(safe.requirements))safe.requirements=safe.requirements.map(withoutCollaboration);
+          return safe;
+        };
+        return Response.json(withoutCollaboration(raw),{status:upstream.status,headers});
+      }catch{return Response.json({error:'Controller 工单响应无法解析'},{status:502,headers});}
     }
     const receiptHeaders = new Headers(headers);
     if (method === 'PUT' && /^mcp\/[a-z0-9-]+\/[a-z0-9.-]+$/.test(path)) {

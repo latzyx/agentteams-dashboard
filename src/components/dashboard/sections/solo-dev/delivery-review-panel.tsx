@@ -11,6 +11,8 @@ import { ApiError } from '@/lib/api-error';
 import { soloDevApi, type SoloDeliveryEvidence, type SoloRequirement } from '@/lib/solo-dev-api';
 import { formatTime, panel } from './solo-dev-ui';
 import { VerifiedProjectEvidence, validLocalEvidence } from './verified-project-evidence';
+import { useCollaborationView } from './use-collaboration-view';
+import { collaborationPilot } from './model-collaboration-panel';
 
 const states = {draft:'证据准备中',awaiting_review:'待独立审核',approved:'证据审核通过',rejected:'审核驳回',blocked:'证据阻塞'} as const;
 const digest = /^[a-f0-9]{64}$/;
@@ -73,7 +75,10 @@ export function DeliveryReviewPanel({req, project}:{req:SoloRequirement;project:
   const local=evidence?.mode==='local_verified_fixture';
   const eligible=fresh && data?.status==='awaiting_review' && evidence?.state==='awaiting_review' && (evidence.mode==='embedded_demo'||local) &&
     !!evidence.revision && !!username && username!==evidence.author && !evidence.contributors?.includes(username) && !uncertain && !working;
-  const canVerify=local&&fresh&&data?.status==='planned'&&evidence.state==='draft'&&!uncertain&&!working;
+  const modelPilot=collaborationPilot(req);
+  const collaboration=useCollaborationView(project,req.id,modelPilot);
+  const collaborationReady=!modelPilot||(collaboration.fresh&&(collaboration.view?.required===false||collaboration.view?.collaboration?.status==='succeeded'));
+  const canVerify=collaborationReady&&local&&fresh&&data?.status==='planned'&&evidence.state==='draft'&&!uncertain&&!working;
   const canDeliver=local&&fresh&&data?.status==='approved_for_delivery'&&evidence.state==='approved'&&!!evidence.revision&&evidence.publication?.status!=='published'&&!uncertain&&!working&&!!username&&(mode==='controller-token'||username===evidence.reviewer);
   const confirmEnabled=confirm?.decision==='verify'?canVerify:confirm?.decision==='deliver'?canDeliver:eligible;
   const submit=async()=>{
@@ -135,6 +140,7 @@ export function DeliveryReviewPanel({req, project}:{req:SoloRequirement;project:
       </dl>
       {evidence.reason&&<p className="break-words text-status-waiting">{evidence.reason}</p>}
       {local&&<VerifiedProjectEvidence evidence={evidence}/>}
+      {local&&evidence.state==='draft'&&modelPilot&&!collaborationReady&&<p className="rounded border bg-muted/30 p-2 text-status-waiting">需先读取模型协作能力；若已配置，等待真实角色协作完成后才能执行独立验收。</p>}
       {local&&evidence.state==='draft'&&<Button size="sm" disabled={!canVerify} onClick={()=>setConfirm({decision:'verify',revision:''})}>运行固定独立验收</Button>}
       {local&&evidence.state==='approved'&&evidence.publication?.status!=='published'&&<><p className="text-muted-foreground">仅该次实名审核人可执行同一冻结证据的隔离交付；共享令牌和其他管理员不能代办。</p><Button size="sm" disabled={!canDeliver} onClick={()=>setConfirm({decision:'deliver',revision:evidence.revision!})}>{evidence.publication?.status==='unknown'||(evidence.publication?.status==='pending'&&!!evidence.publication.ref)?'核对同一候选交付':'确认候选交付'}</Button></>}
       {!local&&<><div><h4 className="font-medium">文件证据（{evidence.files?.length??0}）</h4>

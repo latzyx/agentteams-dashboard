@@ -370,7 +370,7 @@ describe('一人开发团队页面', () => {
     expect(screen.getByText('执行与验证')).toBeInTheDocument();
     expect(screen.getByText('证据审核')).toBeInTheDocument();
     expect(screen.getAllByText('流程结束')[0]).toBeInTheDocument();
-    expect(screen.getByText('交互记录（1）')).toBeInTheDocument();
+    expect(screen.getByText('工单操作流水（1）')).toBeInTheDocument();
     expect(screen.getByText('检查项全部通过')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '工单操作' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '工单属性' })).toBeInTheDocument();
