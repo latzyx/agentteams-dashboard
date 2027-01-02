@@ -6,6 +6,9 @@ import { CircleAlert, GitBranch, LoaderCircle, RefreshCw, Save } from 'lucide-re
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -18,8 +21,8 @@ import { panel, sectionHead } from './solo-dev-ui';
 const repoKindLabels: Record<string, string> = {
   remote: '远程仓库（URL）',
   'local-path': '本地仓库（绝对路径）',
-  'local-import': '本地导入（Git bundle 绝对路径）',
-  'internal-bare': '内置裸仓库（绝对路径）',
+  'local-import': '本地导入（Git bundle）',
+  'internal-bare': '内置裸仓库',
 };
 
 function repoLocation(source?: SoloRepoRef): string {
@@ -31,7 +34,7 @@ function isAbsolutePath(value: string): boolean {
   return /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(value.trim());
 }
 
-/** 系统级运行环境：每个系统可绑定自己的独立 Git 仓库、基线与执行层（§12.4）。 */
+/** 系统级 Git 仓库连接（类似常见开发平台的 Git 集成卡片）。 */
 export function SystemEnvironmentPanel({
   project, systemLabel, onOpenGlobalConfig,
 }: {
@@ -53,7 +56,7 @@ export function SystemEnvironmentPanel({
     refetchOnWindowFocus: false,
   });
 
-  const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState(false);
   const [kind, setKind] = useState('remote');
   const [location, setLocation] = useState('');
   const [baseBranch, setBaseBranch] = useState('main');
@@ -63,18 +66,19 @@ export function SystemEnvironmentPanel({
   const effectiveLayer = config.data?.effective?.execLayer;
   const gitSandboxReady = effectiveLayer === 'git-sandbox';
 
-  const resetForm = (current?: SoloExecutionConfig) => {
+  useEffect(() => {
+    setOpen(false);
+    setFormError('');
+  }, [project]);
+
+  const openDialog = () => {
+    const current: SoloExecutionConfig | undefined = execution;
     setKind(current?.source?.kind || 'remote');
     setLocation(current ? repoLocation(current.source) : '');
     setBaseBranch(current?.baseBranch || 'main');
     setFormError('');
+    setOpen(true);
   };
-
-  useEffect(() => {
-    setEditing(false);
-    setFormError('');
-    resetForm(undefined);
-  }, [project]);
 
   const bind = useMutation({
     mutationFn: () => soloDevApi.bind(
@@ -85,15 +89,14 @@ export function SystemEnvironmentPanel({
       project,
     ),
     onSuccess: (view) => {
-      setEditing(false);
+      setOpen(false);
       setFormError('');
       client.setQueryData(['solo-dev', 'binding', project], view);
-      toast.success(`系统「${systemLabel}」的独立仓库已绑定`);
+      toast.success(`系统「${systemLabel}」的 Git 仓库已绑定`);
     },
     onError: (err) => {
       const message = soloDevError(err);
       setFormError(message);
-      toast.error(message);
     },
   });
 
@@ -120,54 +123,25 @@ export function SystemEnvironmentPanel({
     bind.mutate();
   };
 
-  const startEditing = () => {
-    resetForm(execution);
-    setEditing(true);
-  };
-
   const sourceLabel = execution?.source?.kind
     ? repoKindLabels[execution.source.kind] ?? execution.source.kind
     : '';
   const isRemote = kind === 'remote';
 
   return (
-    <section className={`${panel} space-y-3 p-4`} aria-label="运行环境与 Git 仓库">
+    <section className={`${panel} space-y-4 p-4`} aria-label="运行环境与 Git 仓库">
       <div className={sectionHead}>
         <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2 font-medium">
-            <GitBranch className="size-4 text-primary" /> 运行环境与 Git 仓库（{systemLabel}）
-            {execution ? (
-              <Badge variant="outline" className="text-emerald-700 dark:text-emerald-300">已绑定独立仓库</Badge>
-            ) : (
-              <Badge variant="outline">未绑定独立仓库</Badge>
-            )}
+          <div className="flex items-center gap-1.5 font-medium">
+            <GitBranch className="size-4 text-primary" /> Git 仓库与运行环境
           </div>
           <p className="text-xs text-muted-foreground">
-            每个系统有自己独立的执行环境与 Git 仓库；工单执行时自动开分支
+            「{systemLabel}」使用独立的 Git 仓库与执行环境：每张工单自动开分支
             <code className="mx-1 rounded bg-muted px-1 py-0.5">agentteams/solodev/{project || 'default'}/&lt;工单ID&gt;</code>
-            并在沙箱中开发验证，交付后合回基线分支；合并冲突转人工，不会强推覆盖。
+            在沙箱中开发验证，交付后合回基线。
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {execution && !editing && (
-            <Button size="sm" variant="outline" disabled={!gitSandboxReady} onClick={startEditing}>
-              修改仓库绑定
-            </Button>
-          )}
-          {!editing && !gitSandboxReady && (
-            <Button size="sm" variant="outline" onClick={onOpenGlobalConfig}>
-              前往运行配置（全局）
-            </Button>
-          )}
-        </div>
       </div>
-
-      {!gitSandboxReady && config.data && (
-        <div className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
-          <div>独立仓库绑定需要 git-sandbox 执行层：请在「运行配置（全局）」中把执行层设为 git-sandbox 并填写根目录。</div>
-          <div>当前全局执行层：<code className="rounded bg-black/5 px-1 font-mono">{effectiveLayer || '未设置'}</code></div>
-        </div>
-      )}
 
       {binding.error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive">
@@ -179,63 +153,92 @@ export function SystemEnvironmentPanel({
       )}
 
       {binding.isFetching && !binding.data && (
-        <div className="space-y-2 rounded-lg border p-3">
-          <Skeleton className="h-4 w-56" />
-          <Skeleton className="h-4 w-72" />
+        <div className="space-y-2 rounded-lg border p-4">
+          <Skeleton className="h-5 w-64" />
+          <Skeleton className="h-4 w-full" />
         </div>
       )}
 
-      {!editing && binding.data && (
+      {binding.data && (
         execution ? (
-          <div className="divide-y rounded-lg border">
-            <div className="grid gap-1 p-3 text-xs sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
-              <span className="text-muted-foreground">执行层</span>
-              <span className="font-mono">{execution.layer || '—'}</span>
+          <div className="rounded-lg border">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b p-4">
+              <div className="flex min-w-0 items-start gap-3">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <GitBranch className="size-4" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="break-all font-mono text-sm font-medium">{repoLocation(execution.source)}</span>
+                    <Badge variant="outline" className="text-emerald-700 dark:text-emerald-300">已连接</Badge>
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {sourceLabel || '仓库来源'} · 基线分支 <code className="font-mono">{execution.baseBranch || 'main'}</code>
+                  </div>
+                </div>
+              </div>
+              <Button size="sm" variant="outline" onClick={openDialog} disabled={!gitSandboxReady}>
+                修改绑定
+              </Button>
             </div>
-            <div className="grid gap-1 p-3 text-xs sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
-              <span className="text-muted-foreground">仓库来源</span>
-              <span className="min-w-0 space-y-0.5">
-                <span className="block text-muted-foreground">{sourceLabel || '—'}</span>
-                <span className="block break-all font-mono">{repoLocation(execution.source)}</span>
-              </span>
-            </div>
-            <div className="grid gap-1 p-3 text-xs sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
-              <span className="text-muted-foreground">基线分支</span>
-              <span className="font-mono">{execution.baseBranch || 'main'}</span>
-            </div>
-            <div className="grid gap-1 p-3 text-xs sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
-              <span className="text-muted-foreground">工单执行分支</span>
-              <span className="break-all font-mono">agentteams/solodev/{project || 'default'}/&lt;工单ID&gt;</span>
+            <div className="grid gap-3 p-4 text-xs sm:grid-cols-3">
+              <div className="space-y-1">
+                <div className="text-muted-foreground">执行层</div>
+                <div className="font-mono">{execution.layer || '—'}</div>
+              </div>
+              <div className="min-w-0 space-y-1">
+                <div className="text-muted-foreground">仓库类型</div>
+                <div>{sourceLabel || '—'}</div>
+              </div>
+              <div className="min-w-0 space-y-1">
+                <div className="text-muted-foreground">工单分支约定</div>
+                <div className="break-all font-mono">solodev/{project || 'default'}/&lt;工单ID&gt;</div>
+              </div>
             </div>
           </div>
         ) : (
-          <div className="space-y-2 rounded-lg border border-dashed p-4 text-xs text-muted-foreground">
-            <p>当前系统还没有绑定独立的 Git 仓库，工单在文档内示例工作区（embedded）中运行。</p>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-4">
+            <div className="space-y-1">
+              <div className="font-medium">尚未连接独立 Git 仓库</div>
+              <p className="text-xs text-muted-foreground">
+                当前使用内置文档工作区（embedded）。连接后该系统的工单会使用独立仓库的分支与沙箱。
+              </p>
+            </div>
             {gitSandboxReady ? (
-              <div>
-                <Button size="sm" onClick={startEditing}>
-                  <GitBranch /> 绑定独立仓库
-                </Button>
-              </div>
+              <Button size="sm" onClick={openDialog}>
+                <GitBranch /> 连接 Git 仓库
+              </Button>
             ) : (
-              <p>启用 git-sandbox 执行层后即可在这里为「{systemLabel}」绑定自己的仓库与基线分支。</p>
+              <Button size="sm" variant="outline" onClick={onOpenGlobalConfig}>
+                启用 git-sandbox 执行层
+              </Button>
             )}
           </div>
         )
       )}
 
-      {editing && (
-        <form onSubmit={submit} className="space-y-3 rounded-lg border p-3" aria-label="绑定独立仓库">
-          <div className="text-sm font-medium">
-            {execution ? '修改仓库绑定' : '绑定独立仓库'}（{systemLabel}）
+      {!gitSandboxReady && config.data && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
+          <div className="space-y-1">
+            <div>连接独立 Git 仓库需要先启用 git-sandbox 执行层（全局运行配置中设置执行层与根目录）。</div>
+            <div>当前全局执行层：<code className="rounded bg-black/5 px-1 font-mono">{effectiveLayer || '未设置'}</code></div>
           </div>
-          {formError && (
-            <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive">
-              {formError}
-            </p>
-          )}
-          <div className="grid gap-3 lg:grid-cols-3">
-            <label className="space-y-1">
+          <Button size="sm" variant="outline" onClick={onOpenGlobalConfig}>
+            前往运行配置（全局）
+          </Button>
+        </div>
+      )}
+
+      <Dialog open={open} onOpenChange={(next) => { if (!bind.isPending) { setOpen(next); if (!next) setFormError(''); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{execution ? '修改 Git 仓库绑定' : '连接独立 Git 仓库'}（{systemLabel}）</DialogTitle>
+            <DialogDescription>
+              保存时会校验仓库可达性；凭据通过仓库来源引用，不要在 URL 中内嵌账号密码。保存后该系统的后续工单使用此仓库。
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submit} className="space-y-4">
+            <label className="block space-y-1">
               <span className="text-xs text-muted-foreground">仓库来源类型</span>
               <NativeSelect value={kind} onChange={(e) => setKind(e.target.value)} aria-label="仓库来源类型" className="w-full">
                 {Object.entries(repoKindLabels).map(([value, label]) => (
@@ -243,7 +246,7 @@ export function SystemEnvironmentPanel({
                 ))}
               </NativeSelect>
             </label>
-            <label className="space-y-1 lg:col-span-2">
+            <label className="block space-y-1">
               <span className="text-xs text-muted-foreground">{isRemote ? '仓库地址（URL）' : '仓库绝对路径'}</span>
               <Input
                 value={location}
@@ -251,29 +254,30 @@ export function SystemEnvironmentPanel({
                 aria-label="仓库地址"
                 placeholder={isRemote ? 'https://git.example.com/team/repo.git' : '/data/repos/project.git'}
                 className="font-mono"
+                autoFocus
               />
             </label>
-            <label className="space-y-1">
+            <label className="block space-y-1">
               <span className="text-xs text-muted-foreground">基线分支</span>
               <Input value={baseBranch} onChange={(e) => setBaseBranch(e.target.value)}
                 aria-label="基线分支" placeholder="main" className="font-mono" />
             </label>
-          </div>
-          <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-            <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-            凭据通过仓库来源引用，不要在 URL 中内嵌账号密码；保存时会校验仓库可达性。保存绑定后该系统的后续工单都使用此仓库。
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" size="sm" disabled={bind.isPending || !gitSandboxReady}>
-              {bind.isPending ? <LoaderCircle className="animate-spin" /> : <Save />} 保存绑定
-            </Button>
-            <Button type="button" size="sm" variant="outline" disabled={bind.isPending}
-              onClick={() => { setEditing(false); setFormError(''); }}>
-              取消
-            </Button>
-          </div>
-        </form>
-      )}
+            {formError && (
+              <p role="alert" className="flex items-start gap-1.5 rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive">
+                <CircleAlert className="mt-0.5 size-3.5 shrink-0" /> {formError}
+              </p>
+            )}
+            <DialogFooter>
+              <Button type="button" size="sm" variant="outline" disabled={bind.isPending} onClick={() => setOpen(false)}>
+                取消
+              </Button>
+              <Button type="submit" size="sm" disabled={bind.isPending || !gitSandboxReady}>
+                {bind.isPending ? <LoaderCircle className="animate-spin" /> : <Save />} 保存绑定
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
