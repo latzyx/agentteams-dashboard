@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useState, type Ref } from 'react';
-import { Activity, Bot, ChevronDown, Hammer, Home, Inbox, Library, Users } from 'lucide-react';
+import { Activity, Bot, ChevronDown, Hammer, Home, Inbox, Library, Shield, Users } from 'lucide-react';
 import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import type { RoomInfo } from './sections/chat/room-info';
 import { isNavItemVisible, navItems, type DeploymentMode } from './nav-items';
@@ -18,7 +18,9 @@ export const workspaceMenus = [
   { id: 'my-teams', label: '团队', icon: Users, sections: ['my-teams'] },
   { id: 'models', label: '资产中心', icon: Library, sections: ['models', 'tools', 'tool-grants', 'skills', 'knowledge', 'repositories', 'releases', 'remote-agents', 'image-agents', 'hosting'] },
   { id: 'resources', label: '成员与团队', icon: Users, sections: ['resources', 'workers', 'humans', 'teams', 'organization'] },
-  { id: 'tracing', label: '观测与治理', icon: Activity, sections: ['plugin-route:monitor-panel/monitor', 'tracing', 'audit', 'quotas', 'permissions', 'agent-shares', 'user-sessions', 'inbound-auth', 'im'] },
+  // 观测只放数据类页面（监控、链路、审计日志、用量）；配置类入口归入治理。
+  { id: 'observability', label: '观测', icon: Activity, sections: ['plugin-route:monitor-panel/monitor', 'tracing', 'audit', 'quotas'] },
+  { id: 'governance', label: '治理', icon: Shield, sections: ['permissions', 'agent-shares', 'user-sessions', 'inbound-auth', 'im'] },
 ];
 
 export function workspaceMenuFor(section: string) {

@@ -13,7 +13,7 @@ import { useHitlInboxStore } from '@/lib/hitl-inbox';
 import { useRoomMetaStore } from '@/hooks/use-matrix';
 import type { RoomInfo } from './sections/chat/room-info';
 
-const labels = ['首页', '助手', '工作台', '团队', '资产中心', '成员与团队', '观测与治理'];
+const labels = ['首页', '助手', '工作台', '团队', '资产中心', '成员与团队', '观测', '治理'];
 const props = { activeSection: 'models', countMap: { 'my-workbench': 3 }, sectionsWithNotifications: new Set<string>(), onNavClick: vi.fn(), mode: 'embedded' as const };
 
 beforeEach(() => {
@@ -105,7 +105,9 @@ describe('compact workspace navigation', () => {
     render(<Sidebar {...props} activeSection="tracing" collapsed={false} onToggleCollapse={vi.fn()} />);
     const tracing = screen.getByRole('button', { name: 'Tracing' });
     expect(tracing).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('button', { name: '观测与治理' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: '观测' })).toHaveAttribute('aria-expanded', 'true');
+    const observability = within(screen.getByRole('group', { name: '观测分类' }));
+    expect(observability.getAllByRole('button').map(button => button.textContent)).toEqual(['Tracing', '操作审计']);
     expect(screen.getByRole('button', { name: '工作台' })).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(tracing);
     expect(props.onNavClick).toHaveBeenCalledWith('tracing');
@@ -129,7 +131,7 @@ describe('compact workspace navigation', () => {
   it('keeps the same destinations in the mobile drawer', () => {
     render(<MobileSidebar {...props} countMap={{ ...props.countMap, humans: 1 }} open onClose={vi.fn()} />);
     const nav = screen.getByRole('navigation', { name: '主要功能' });
-    expect(nav.querySelectorAll('[data-nav-group]')).toHaveLength(7);
+    expect(nav.querySelectorAll('[data-nav-group]')).toHaveLength(8);
     for (const label of labels) expect(within(nav).getByRole('button', { name:label })).toBeInTheDocument();
     fireEvent.click(within(nav).getByRole('button', { name: '成员与团队' }));
     expect(props.onNavClick).not.toHaveBeenCalled();
@@ -145,7 +147,7 @@ describe('compact workspace navigation', () => {
     useExtensionStore.getState().add('menuItems', 'wen-tian', { id: 'wen-tian-diagnose', label: '问天诊断', target: { type: 'plugin-route', routeId: 'diagnose' } });
     useExtensionStore.getState().add('menuItems', 'monitor-panel', { id: 'monitor', label: '监控面板', target: { type: 'plugin-route', routeId: 'monitor' } });
     render(<Sidebar {...props} activeSection="plugin-route:monitor-panel/monitor" collapsed={false} onToggleCollapse={vi.fn()} />);
-    const group = within(screen.getByRole('group', { name: '观测与治理分类' }));
+    const group = within(screen.getByRole('group', { name: '观测分类' }));
     expect(group.getByRole('button', { name: '监控面板' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('button', { name: '问天诊断' })).not.toBeInTheDocument();
     fireEvent.click(group.getByRole('button', { name: '监控面板' }));
