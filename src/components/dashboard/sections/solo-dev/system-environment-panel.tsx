@@ -158,13 +158,6 @@ export function SystemEnvironmentPanel({
 
   return (
     <section className="space-y-4" aria-label="环境与发布">
-      <section className={`${panel} space-y-1 p-4`} aria-label="环境与发布说明">
-        <h2 className="font-medium">环境与发布</h2>
-        <p className={`${muted} max-w-3xl`}>
-          「{systemLabel}」默认存放在云盘工作区（无需 Git）；需要修复或开发时按工单把环境获取到沙箱开发测试，通过后发布到 UAT 测试环境，验收通过再沉淀回基线。
-        </p>
-      </section>
-
       {binding.error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-status-failed/30 bg-status-failed/5 px-3 py-2.5 text-xs text-status-failed">
           <span className="flex items-center gap-1.5"><CircleAlert className="size-3.5 shrink-0" /> {soloDevError(binding.error)}</span>
@@ -176,10 +169,12 @@ export function SystemEnvironmentPanel({
 
       {/* 工单环境流水线 */}
       <section className={panel} aria-label="工单环境流水线">
-        <div className={`${spread} gap-2 border-b px-4 py-3`}>
-          <div>
-            <div className="font-medium">工单环境流水线</div>
-            <p className={muted}>点击阶段可查看停留在该阶段的工单。</p>
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b px-4 py-3">
+          <div className="space-y-1">
+            <h2 className="font-medium">工单环境流水线</h2>
+            <p className={`${muted} max-w-3xl`}>
+              「{systemLabel}」默认存放在云盘工作区（无需 Git）；需要修复或开发时按工单把环境获取到沙箱开发测试，通过后发布到 UAT 测试环境，验收通过再沉淀回基线。点击阶段可查看停留在该阶段的工单。
+            </p>
           </div>
           <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={() => onStageSelect('all')}>
             查看全部工单 <ArrowRight className="size-3.5" />
@@ -242,7 +237,7 @@ export function SystemEnvironmentPanel({
 
       <div className="grid gap-4 lg:grid-cols-2">
         {/* 云盘工作区（默认） */}
-        <section className={panel} aria-label="云盘工作区">
+        <section className={`${panel} flex flex-col`} aria-label="云盘工作区">
           <div className="space-y-2 border-b p-4">
             <div className="flex flex-wrap items-center gap-2">
               <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-status-info/10 text-status-info">
@@ -299,7 +294,7 @@ export function SystemEnvironmentPanel({
         </section>
 
         {/* Git 仓库（可选） */}
-        <section className={panel} aria-label="Git 仓库（可选）">
+        <section className={`${panel} flex flex-col`} aria-label="Git 仓库（可选）">
           <div className={`${spread} gap-3 border-b p-4`}>
             <div className="flex min-w-0 items-start gap-2.5">
               <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">

@@ -3,8 +3,9 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeft, BookOpen, CircleAlert, Cloud, GitBranch, ListChecks, LoaderCircle,
-  Play, Plus, Search, Send, Server, Settings, SlidersHorizontal, Sparkles, Workflow,
+  ArrowLeft, BookOpen, CheckCircle2, CircleAlert, Cloud, GitBranch, Inbox, ListChecks,
+  LoaderCircle, MessageSquareText, Play, Plus, Rocket, Search, Send, Server, Settings,
+  SlidersHorizontal, Sparkles, TestTube2, Workflow, Wrench,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -31,7 +32,7 @@ import { StatusPill } from './status-pill';
 import { SystemEnvironmentPanel } from './system-environment-panel';
 import { TicketDetail } from './ticket-detail';
 import {
-  countStages, formatTime, matchStage, muted, panel, spread, STAGE_FILTERS, type StageID,
+  countStages, formatTime, matchStage, muted, panel, STAGE_FILTERS, type StageID,
 } from './solo-dev-ui';
 
 const ACTIVE_STATUSES: RequirementStatus[] = ['intake', 'planned', 'working', 'verifying', 'delivered'];
@@ -39,6 +40,15 @@ const ACTIVE_STATUSES: RequirementStatus[] = ['intake', 'planned', 'working', 'v
 type SortBy = 'updated' | 'created' | 'priority';
 
 const PRIORITY_RANK: Record<string, number> = { P0: 0, P1: 1, P2: 2 };
+
+const STAGE_META: Record<StageID, { hint: string; icon: typeof ListChecks; accent: string }> = {
+  all: { hint: '所有工单', icon: ListChecks, accent: 'bg-muted text-muted-foreground' },
+  queue: { hint: '待拆解 / 待获取环境', icon: Inbox, accent: 'bg-status-info/10 text-status-info' },
+  sandbox: { hint: '沙箱内开发与测试', icon: TestTube2, accent: 'bg-status-running/10 text-status-running' },
+  uat: { hint: '等待人工验收', icon: Rocket, accent: 'bg-status-info/10 text-status-info' },
+  done: { hint: '验收通过并沉淀技能', icon: CheckCircle2, accent: 'bg-status-done/10 text-status-done' },
+  blocked: { hint: '自修耗尽需人工介入', icon: CircleAlert, accent: 'bg-status-failed/10 text-status-failed' },
+};
 
 function parseTags(raw: string, fallbackTitle: string): string[] {
   const fromInput = raw.split(/[\s,，]+/).map((t) => t.trim()).filter(Boolean);
@@ -67,7 +77,7 @@ function ErrorAlert({ message, onRetry }: { message: string; onRetry?: () => voi
   );
 }
 
-const controlClass = 'h-9 rounded-md border border-input bg-background px-3 text-sm';
+const selectClass = 'h-9 rounded-md border border-input bg-background px-2.5 text-sm';
 
 export function SoloDevSection() {
   const client = useQueryClient();
@@ -316,10 +326,18 @@ export function SoloDevSection() {
                 </option>
               ))}
             </NativeSelect>
+            <Badge variant="outline" className="gap-1 font-normal text-muted-foreground">
+              <Cloud className="size-3" /> 云盘工作区
+            </Badge>
+            {execution && (
+              <Badge variant="outline" className="gap-1 font-normal text-muted-foreground">
+                <GitBranch className="size-3" /> Git 已连接
+              </Badge>
+            )}
             <Button
               size="sm"
-              variant={viewMode === 'config' ? 'secondary' : 'outline'}
-              className="h-8 text-xs"
+              variant={viewMode === 'config' ? 'secondary' : 'ghost'}
+              className="h-8 px-2 text-xs"
               aria-pressed={viewMode === 'config'}
               onClick={() => setViewMode(viewMode === 'config' ? 'systems' : 'config')}
             >
@@ -329,6 +347,9 @@ export function SoloDevSection() {
         }
         actions={
           <>
+            <Button size="sm" variant="ghost" onClick={() => demo.mutate()} disabled={demo.isPending}>
+              {demo.isPending ? <LoaderCircle className="animate-spin" /> : <Play />} 演示闭环
+            </Button>
             <Button size="sm" variant="outline" onClick={openSystemDialog}>
               <Plus /> 新建系统
             </Button>
@@ -374,364 +395,370 @@ export function SoloDevSection() {
           />
         </div>
       ) : (
-        <>
-          <section className={`${panel} p-4`} aria-label="当前系统">
-            <div className={`${spread} gap-3`}>
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="truncate text-base font-semibold">{currentSystemLabel}</h2>
-                  <Badge variant="outline" className="gap-1 font-normal">
-                    <Cloud className="size-3" /> 云盘工作区
-                  </Badge>
-                  {execution && (
-                    <Badge variant="outline" className="max-w-64 gap-1 font-normal">
-                      <GitBranch className="size-3 shrink-0" />
-                      <span className="truncate">{execution.source?.url || execution.source?.path || 'Git 已连接'}</span>
-                    </Badge>
-                  )}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  团队 <span className="font-mono">{currentTeam ?? '—'}</span>
-                  <span className="mx-1.5">·</span>{list.length} 张工单
-                  <span className="mx-1.5">·</span>{skillList.length} 项技能
-                  <span className="mx-1.5">·</span>默认云盘工作区（无需 Git），按需接入 Git 仓库
-                </p>
-              </div>
-              <Button size="sm" variant="outline" onClick={() => demo.mutate()} disabled={demo.isPending}>
-                {demo.isPending ? <LoaderCircle className="animate-spin" /> : <Play />} 演示闭环
-              </Button>
-            </div>
-          </section>
-
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-3">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <TabsList aria-label="一人团队视图" className="max-w-full justify-start overflow-x-auto [&>[role=tab]]:shrink-0">
               <TabsTrigger value="tickets">
                 <ListChecks /> 工单
-                <span className="text-xs font-normal tabular-nums text-muted-foreground">{list.length}</span>
+                <span className="ml-0.5 rounded-full bg-background/70 px-1.5 text-[11px] font-normal tabular-nums text-muted-foreground">
+                  {list.length}
+                </span>
               </TabsTrigger>
               <TabsTrigger value="environment">
                 <Server /> 环境
               </TabsTrigger>
               <TabsTrigger value="skills">
                 <BookOpen /> 技能
-                <span className="text-xs font-normal tabular-nums text-muted-foreground">{skillList.length}</span>
+                <span className="ml-0.5 rounded-full bg-background/70 px-1.5 text-[11px] font-normal tabular-nums text-muted-foreground">
+                  {skillList.length}
+                </span>
               </TabsTrigger>
               <TabsTrigger value="refine">
                 <Workflow /> 精炼实验
               </TabsTrigger>
               <TabsTrigger value="learning">
                 <Sparkles /> 学习
-                <span className="text-xs font-normal tabular-nums text-muted-foreground">{learnList.length}</span>
+                <span className="ml-0.5 rounded-full bg-background/70 px-1.5 text-[11px] font-normal tabular-nums text-muted-foreground">
+                  {learnList.length}
+                </span>
               </TabsTrigger>
               <TabsTrigger value="settings">
                 <Settings /> 设置
               </TabsTrigger>
             </TabsList>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span>
+                团队 <span className="font-mono text-foreground">{currentTeam ?? '—'}</span>
+              </span>
+              <span className="text-border">|</span>
+              <span>{stats?.skills ?? skillList.length} 项技能 · {stats?.reuses ?? 0} 次复用</span>
+            </div>
+          </div>
 
-            {/* 工单：阶段筛选 + 搜索/排序 + 分页 */}
-            <TabsContent value="tickets" className="space-y-3">
-              <section className={panel} aria-label="工单清单">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium">工单清单 ({list.length})</span>
-                    {filteredTickets.length !== list.length && (
-                      <span className="text-xs text-muted-foreground">筛选后 {filteredTickets.length} 条</span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                      <Input
-                        value={ticketSearch}
-                        onChange={(e) => setTicketSearch(e.target.value)}
-                        placeholder="搜索标题、标签、编号或技能"
-                        aria-label="搜索工单"
-                        className="h-9 w-60 rounded-md pl-8 text-xs"
-                      />
+          {/* 工单 */}
+          <TabsContent value="tickets" className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6" role="group" aria-label="阶段筛选">
+              {STAGE_FILTERS.map((f) => {
+                const meta = STAGE_META[f.id];
+                const Icon = meta.icon;
+                const active = stageFilter === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    aria-pressed={active}
+                    aria-label={`${f.label} ${stageCounts[f.id]}`}
+                    onClick={() => setStageFilter(f.id)}
+                    className={`group min-w-0 rounded-xl border bg-card p-4 text-left transition-all ${
+                      active
+                        ? 'border-primary/60 bg-primary/[0.03] shadow-sm ring-1 ring-primary/20'
+                        : 'border-border hover:border-foreground/20 hover:bg-accent/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs font-medium text-muted-foreground">{f.label}</span>
+                      <span className={`flex size-7 shrink-0 items-center justify-center rounded-lg ${meta.accent}`}>
+                        <Icon className="size-3.5" />
+                      </span>
                     </div>
-                    <NativeSelect
-                      value={sortBy}
-                      onChange={(e) => setSortBy(e.target.value as SortBy)}
-                      aria-label="排序方式"
-                      className={`${controlClass} h-9 w-32 text-xs`}
-                    >
-                      <option value="updated">按更新时间</option>
-                      <option value="created">按创建时间</option>
-                      <option value="priority">按优先级</option>
-                    </NativeSelect>
-                    <NativeSelect
-                      value={String(pageSize)}
-                      onChange={(e) => setPageSize(Number(e.target.value))}
-                      aria-label="每页条数"
-                      className={`${controlClass} h-9 w-28 text-xs`}
-                    >
-                      <option value="10">10 条/页</option>
-                      <option value="20">20 条/页</option>
-                      <option value="50">50 条/页</option>
-                    </NativeSelect>
-                  </div>
+                    <div className="mt-2 text-2xl leading-none font-semibold tabular-nums">{stageCounts[f.id]}</div>
+                    <div className="mt-2 truncate text-[11px] text-muted-foreground">{meta.hint}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <section className={panel} aria-label="工单清单">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <h3 className="font-medium">工单清单 ({list.length})</h3>
+                  {filteredTickets.length !== list.length && (
+                    <Badge variant="secondary" className="font-normal">筛选出 {filteredTickets.length} 条</Badge>
+                  )}
                 </div>
-
-                <div className="flex flex-wrap items-center gap-1 border-b px-4 py-2" role="group" aria-label="阶段筛选">
-                  {STAGE_FILTERS.map((f) => (
-                    <Button
-                      key={f.id}
-                      type="button"
-                      size="sm"
-                      variant={stageFilter === f.id ? 'secondary' : 'ghost'}
-                      aria-pressed={stageFilter === f.id}
-                      aria-label={`${f.label} ${stageCounts[f.id]}`}
-                      onClick={() => setStageFilter(f.id)}
-                      className="h-7 px-2 text-xs"
-                    >
-                      {f.label}
-                      <span className="tabular-nums text-muted-foreground">{stageCounts[f.id]}</span>
-                    </Button>
-                  ))}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={ticketSearch}
+                      onChange={(e) => setTicketSearch(e.target.value)}
+                      placeholder="搜索标题、标签、编号或技能"
+                      aria-label="搜索工单"
+                      className="h-9 w-60 rounded-md pl-8 text-sm"
+                    />
+                  </div>
+                  <NativeSelect
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as SortBy)}
+                    aria-label="排序方式"
+                    className={`${selectClass} w-32`}
+                  >
+                    <option value="updated">按更新时间</option>
+                    <option value="created">按创建时间</option>
+                    <option value="priority">按优先级</option>
+                  </NativeSelect>
+                  <NativeSelect
+                    value={String(pageSize)}
+                    onChange={(e) => setPageSize(Number(e.target.value))}
+                    aria-label="每页条数"
+                    className={`${selectClass} w-28`}
+                  >
+                    <option value="10">10 条/页</option>
+                    <option value="20">20 条/页</option>
+                    <option value="50">50 条/页</option>
+                  </NativeSelect>
                 </div>
+              </div>
 
-                {requirements.error ? (
-                  <div className="p-4">
-                    <ErrorAlert message={soloDevError(requirements.error)} onRetry={() => requirements.refetch()} />
-                  </div>
-                ) : requirements.isFetching && !requirements.data ? (
-                  <div className="space-y-2 p-4">
-                    <Skeleton className="h-8 w-full" />
-                    <Skeleton className="h-8 w-full" />
-                    <Skeleton className="h-8 w-full" />
-                  </div>
-                ) : list.length === 0 ? (
-                  <SectionEmptyState
-                    icon={ListChecks}
-                    title="这个系统还没有工单"
-                    description="提交第一条工单，系统会自动拆解、把环境拉取到沙箱开发测试，再发布到 UAT 验收沉淀。"
-                    action={{ label: '提交第一条工单', onClick: openCreateTicket }}
-                  />
-                ) : filteredTickets.length === 0 ? (
-                  <SectionEmptyState
-                    icon={Search}
-                    title="没有符合当前搜索或筛选条件的工单"
-                    description="调整搜索关键字，或切换到其他阶段再看看。"
-                    action={{ label: '清除筛选', onClick: () => { setTicketSearch(''); setStageFilter('all'); } }}
-                  />
-                ) : (
-                  <>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead className="pl-4">工单</TableHead>
-                          <TableHead>状态</TableHead>
-                          <TableHead>优先级</TableHead>
-                          <TableHead>来源</TableHead>
-                          <TableHead>技能</TableHead>
-                          <TableHead className="pr-4 text-right">更新时间</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {pagination.items.map((item) => (
-                          <TableRow key={item.id}>
-                            <TableCell className="max-w-md py-3 pl-4 whitespace-normal">
-                              <button
-                                type="button"
-                                aria-label={`工单 ${item.title}`}
-                                onClick={() => openTicket(item.id)}
-                                className="block max-w-full truncate text-left font-medium hover:underline"
-                              >
-                                {item.title}
-                              </button>
-                              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                                <span className="font-mono">{item.id}</span>
-                                {(item.tags ?? []).slice(0, 3).map((t) => (
-                                  <span key={t} className="rounded bg-muted px-1 py-0.5 text-[10px]">{t}</span>
-                                ))}
-                                {item.refineRole && <span className="rounded bg-muted px-1 py-0.5 text-[10px]">探针 · {item.refineRole}</span>}
-                              </div>
-                            </TableCell>
-                            <TableCell className="py-3">
-                              <StatusPill status={item.status} label={statusLabels[item.status]} />
-                            </TableCell>
-                            <TableCell className="py-3">
-                              <span className={`font-mono text-xs font-medium ${priorityTone(item.priority)}`}>{item.priority}</span>
-                            </TableCell>
-                            <TableCell className="py-3 text-xs text-muted-foreground">
-                              {sourceLabels[item.source] ?? item.source}
-                            </TableCell>
-                            <TableCell className="py-3 whitespace-normal">
-                              {(item.matchedSkills ?? []).length > 0 ? (
-                                <div className="flex flex-wrap gap-1">
-                                  {(item.matchedSkills ?? []).map((name) => (
-                                    <span key={name} className="rounded-full bg-status-done/10 px-1.5 py-0.5 text-[10px] text-status-done">
-                                      复用 {name}
-                                    </span>
-                                  ))}
-                                </div>
-                              ) : <span className="text-xs text-muted-foreground/60">—</span>}
-                            </TableCell>
-                            <TableCell className="py-3 pr-4 text-right text-xs tabular-nums whitespace-nowrap text-muted-foreground">
-                              {formatTime(item.updatedAt)}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                    <div className="border-t px-4">
-                      <ListPagination
-                        page={pagination.page}
-                        totalPages={pagination.totalPages}
-                        totalItems={filteredTickets.length}
-                        label="工单"
-                        onChange={pagination.onChange}
-                      />
-                    </div>
-                  </>
-                )}
-              </section>
-            </TabsContent>
-
-            {/* 环境与发布 */}
-            <TabsContent value="environment" className="space-y-3">
-              <SystemEnvironmentPanel
-                project={project}
-                systemLabel={currentSystemLabel}
-                requirements={list}
-                onOpenGlobalConfig={() => setViewMode('config')}
-                onStageSelect={(stage) => {
-                  setStageFilter(stage);
-                  setActiveTab('tickets');
-                }}
-              />
-            </TabsContent>
-
-            {/* 技能 */}
-            <TabsContent value="skills" className="space-y-3">
-              <section className={`${panel} space-y-1 p-4`} aria-label="技能沉淀说明">
-                <div className="font-medium">技能沉淀</div>
-                <p className={muted}>
-                  交付工单后自动生成 SKILL.md，团队 <span className="font-mono">{currentTeam ?? '—'}</span>；复用与反馈会持续迭代版本。
-                </p>
-              </section>
-              {skills.error ? (
+              {requirements.error ? (
                 <div className="p-4">
-                  <ErrorAlert message={soloDevError(skills.error)} onRetry={() => skills.refetch()} />
+                  <ErrorAlert message={soloDevError(requirements.error)} onRetry={() => requirements.refetch()} />
                 </div>
-              ) : skills.isFetching && !skills.data ? (
-                <div className="grid gap-4 md:grid-cols-2">
-                  <Skeleton className="h-36 w-full" /><Skeleton className="h-36 w-full" />
+              ) : requirements.isFetching && !requirements.data ? (
+                <div className="space-y-2 p-4">
+                  <Skeleton className="h-9 w-full" />
+                  <Skeleton className="h-9 w-full" />
+                  <Skeleton className="h-9 w-full" />
                 </div>
-              ) : skillList.length === 0 ? (
-                <div className={panel}>
-                  <SectionEmptyState
-                    icon={BookOpen}
-                    title="还没有沉淀的技能"
-                    description="工单交付后会自动把实现经验沉淀为可复用技能。"
-                  />
-                </div>
+              ) : list.length === 0 ? (
+                <SectionEmptyState
+                  icon={ListChecks}
+                  title="这个系统还没有工单"
+                  description="提交第一条工单，系统会自动拆解、把环境拉取到沙箱开发测试，再发布到 UAT 验收沉淀。"
+                  action={{ label: '提交第一条工单', onClick: openCreateTicket }}
+                />
+              ) : filteredTickets.length === 0 ? (
+                <SectionEmptyState
+                  icon={Search}
+                  title="没有符合当前搜索或筛选条件的工单"
+                  description="调整搜索关键字，或切换到其他阶段再看看。"
+                  action={{ label: '清除筛选', onClick: () => { setTicketSearch(''); setStageFilter('all'); } }}
+                />
               ) : (
-                <div className="grid gap-4 md:grid-cols-2">
-                  {skillList.map((sk) => (
-                    <section key={sk.name} className={`${panel} space-y-3 p-4`}>
-                      <div className="flex items-start justify-between gap-3">
+                <>
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="h-10 pl-4">工单</TableHead>
+                        <TableHead className="h-10">状态</TableHead>
+                        <TableHead className="h-10">优先级</TableHead>
+                        <TableHead className="h-10">来源</TableHead>
+                        <TableHead className="h-10 pr-4 text-right">更新时间</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {pagination.items.map((item) => (
+                        <TableRow key={item.id}>
+                          <TableCell className="max-w-md py-3 pl-4 whitespace-normal">
+                            <button
+                              type="button"
+                              aria-label={`工单 ${item.title}`}
+                              onClick={() => openTicket(item.id)}
+                              className="block max-w-full truncate text-left font-medium hover:text-primary hover:underline"
+                            >
+                              {item.title}
+                            </button>
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                              <span className="font-mono">{item.id}</span>
+                              {(item.tags ?? []).slice(0, 3).map((t) => (
+                                <span key={t} className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{t}</span>
+                              ))}
+                              {(item.matchedSkills ?? []).slice(0, 2).map((name) => (
+                                <span key={name} className="inline-flex items-center gap-1 rounded-full bg-status-done/10 px-1.5 py-0.5 text-[11px] text-status-done">
+                                  <Sparkles className="size-3" /> {name}
+                                </span>
+                              ))}
+                              {item.refineRole && (
+                                <span className="rounded bg-muted px-1.5 py-0.5 text-[11px]">探针 · {item.refineRole}</span>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="py-3">
+                            <StatusPill status={item.status} label={statusLabels[item.status]} />
+                          </TableCell>
+                          <TableCell className="py-3">
+                            <span className={`font-mono text-xs font-semibold ${priorityTone(item.priority)}`}>{item.priority}</span>
+                          </TableCell>
+                          <TableCell className="py-3 text-xs text-muted-foreground">
+                            {sourceLabels[item.source] ?? item.source}
+                          </TableCell>
+                          <TableCell className="py-3 pr-4 text-right text-xs tabular-nums whitespace-nowrap text-muted-foreground">
+                            {formatTime(item.updatedAt)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  <div className="border-t px-4">
+                    <ListPagination
+                      page={pagination.page}
+                      totalPages={pagination.totalPages}
+                      totalItems={filteredTickets.length}
+                      label="工单"
+                      onChange={pagination.onChange}
+                    />
+                  </div>
+                </>
+              )}
+            </section>
+          </TabsContent>
+
+          {/* 环境与发布 */}
+          <TabsContent value="environment" className="space-y-3">
+            <SystemEnvironmentPanel
+              project={project}
+              systemLabel={currentSystemLabel}
+              requirements={list}
+              onOpenGlobalConfig={() => setViewMode('config')}
+              onStageSelect={(stage) => {
+                setStageFilter(stage);
+                setActiveTab('tickets');
+              }}
+            />
+          </TabsContent>
+
+          {/* 技能 */}
+          <TabsContent value="skills" className="space-y-3">
+            {skills.error ? (
+              <div className={`${panel} p-4`}>
+                <ErrorAlert message={soloDevError(skills.error)} onRetry={() => skills.refetch()} />
+              </div>
+            ) : skills.isFetching && !skills.data ? (
+              <div className="grid gap-4 md:grid-cols-2">
+                <Skeleton className="h-40 w-full" /><Skeleton className="h-40 w-full" />
+              </div>
+            ) : skillList.length === 0 ? (
+              <div className={panel}>
+                <SectionEmptyState
+                  icon={BookOpen}
+                  title="还没有沉淀的技能"
+                  description={`交付工单后会把实现经验沉淀为可复用技能，沉淀到团队 ${currentTeam ?? '—'}。`}
+                />
+              </div>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2">
+                {skillList.map((sk) => (
+                  <section key={sk.name} className={`${panel} flex flex-col gap-3 p-4`}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-start gap-3">
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-status-info/10 text-status-info">
+                          <BookOpen className="size-4" />
+                        </span>
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="truncate font-medium">{sk.name}</span>
-                            <Badge variant="outline" className="font-mono text-[10px]">v{sk.version}</Badge>
+                            <Badge variant="outline" className="font-mono text-[11px]">v{sk.version}</Badge>
                           </div>
-                          <p className="text-xs leading-relaxed text-muted-foreground">{sk.description}</p>
+                          <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{sk.description}</p>
                         </div>
-                        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
-                          复用 {sk.reuseCount}
-                        </span>
                       </div>
-                      {(sk.tags ?? []).length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {sk.tags.map((t) => (
-                            <span key={t} className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{t}</span>
-                          ))}
-                        </div>
-                      )}
-                      {sk.cue && (
-                        <div className="rounded-lg bg-muted/50 px-3 py-2 text-xs">
-                          <span className="text-muted-foreground">适用线索：</span>{sk.cue}
-                        </div>
-                      )}
-                      <div className="break-all text-xs text-muted-foreground">存储路径：{sk.path}</div>
-                      {sk.lessons.length > 0 && (
-                        <div className="rounded-lg bg-status-waiting/10 px-3 py-2 text-xs text-status-waiting">
-                          <div className="font-medium">自我学习回写</div>
-                          <ul className="mt-1 space-y-0.5">
-                            {(sk.lessons ?? []).map((lesson, i) => <li key={i}>· {lesson}</li>)}
-                          </ul>
-                        </div>
-                      )}
-                      {(sk.steps ?? []).length > 0 && (
-                        <details className="text-xs">
-                          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">执行步骤（{sk.steps.length}）</summary>
-                          <ol className="mt-1.5 list-decimal space-y-0.5 pl-4 text-muted-foreground">
-                            {(sk.steps ?? []).map((s, i) => <li key={i}>{s}</li>)}
-                          </ol>
-                        </details>
-                      )}
-                    </section>
-                  ))}
-                </div>
-              )}
-            </TabsContent>
+                      <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
+                        复用 {sk.reuseCount}
+                      </span>
+                    </div>
+                    {(sk.tags ?? []).length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {sk.tags.map((t) => (
+                          <span key={t} className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{t}</span>
+                        ))}
+                      </div>
+                    )}
+                    {sk.cue && (
+                      <div className="rounded-lg bg-muted/50 px-3 py-2 text-xs">
+                        <span className="text-muted-foreground">适用线索：</span>{sk.cue}
+                      </div>
+                    )}
+                    <div className="break-all text-xs text-muted-foreground">存储路径：{sk.path}</div>
+                    {sk.lessons.length > 0 && (
+                      <div className="rounded-lg bg-status-waiting/10 px-3 py-2 text-xs text-status-waiting">
+                        <div className="font-medium">自我学习回写</div>
+                        <ul className="mt-1 space-y-0.5">
+                          {(sk.lessons ?? []).map((lesson, i) => <li key={i}>· {lesson}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                    {(sk.steps ?? []).length > 0 && (
+                      <details className="text-xs">
+                        <summary className="cursor-pointer text-muted-foreground hover:text-foreground">执行步骤（{sk.steps.length}）</summary>
+                        <ol className="mt-1.5 list-decimal space-y-0.5 pl-4 text-muted-foreground">
+                          {(sk.steps ?? []).map((s, i) => <li key={i}>{s}</li>)}
+                        </ol>
+                      </details>
+                    )}
+                  </section>
+                ))}
+              </div>
+            )}
+          </TabsContent>
 
-            {/* 精炼实验 */}
-            <TabsContent value="refine" className="space-y-3">
-              <RefinePanel project={project} requirements={list} />
-            </TabsContent>
+          {/* 精炼实验 */}
+          <TabsContent value="refine" className="space-y-3">
+            <RefinePanel project={project} requirements={list} />
+          </TabsContent>
 
-            {/* 学习 */}
-            <TabsContent value="learning" className="space-y-3">
-              <section className={`${panel} space-y-1 p-4`} aria-label="自我学习说明">
-                <div className="font-medium">自我学习</div>
-                <p className={muted}>用户反馈、自查自修和技能复用都会沉淀为本系统的经验条目。</p>
-              </section>
-              {learning.error ? (
-                <div className="p-4">
-                  <ErrorAlert message={soloDevError(learning.error)} onRetry={() => learning.refetch()} />
-                </div>
-              ) : learning.isFetching && !learning.data ? (
-                <div className="space-y-2"><Skeleton className="h-14 w-full" /><Skeleton className="h-14 w-full" /></div>
-              ) : learnList.length === 0 ? (
-                <div className={panel}>
-                  <SectionEmptyState icon={Sparkles} title="暂无经验条目" description="提交验收反馈或完成自修后，经验会记录在这里。" />
-                </div>
-              ) : (
-                <section className={`${panel} divide-y`} aria-label="自我学习记录">
-                  {learnList.map((entry) => (
-                    <div key={entry.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
-                      <div className="min-w-0 space-y-1">
+          {/* 学习 */}
+          <TabsContent value="learning" className="space-y-3">
+            {learning.error ? (
+              <div className={`${panel} p-4`}>
+                <ErrorAlert message={soloDevError(learning.error)} onRetry={() => learning.refetch()} />
+              </div>
+            ) : learning.isFetching && !learning.data ? (
+              <div className="space-y-2"><Skeleton className="h-14 w-full" /><Skeleton className="h-14 w-full" /></div>
+            ) : learnList.length === 0 ? (
+              <div className={panel}>
+                <SectionEmptyState
+                  icon={Sparkles}
+                  title="暂无经验条目"
+                  description="提交验收反馈、完成自修或复用技能后，经验会沉淀在这里并用于优化 SKILL.md。"
+                />
+              </div>
+            ) : (
+              <section className={`${panel} divide-y`} aria-label="自我学习记录">
+                {learnList.map((entry) => {
+                  const tone = entry.kind === 'feedback'
+                    ? 'bg-status-info/10 text-status-info'
+                    : entry.kind === 'self-heal'
+                      ? 'bg-status-waiting/10 text-status-waiting'
+                      : 'bg-status-done/10 text-status-done';
+                  return (
+                    <div key={entry.id} className="flex items-start gap-3 px-4 py-3.5">
+                      <span className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${tone}`}>
+                        {entry.kind === 'feedback' ? <MessageSquareText className="size-4" />
+                          : entry.kind === 'self-heal' ? <Wrench className="size-4" />
+                            : <Sparkles className="size-4" />}
+                      </span>
+                      <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium">{entry.skillName}</span>
                           <Badge variant="outline" className="font-normal text-[11px]">
                             {entry.kind === 'feedback' ? `用户反馈 ${entry.rating}/5` : entry.kind === 'self-heal' ? '自查自修' : '技能复用'}
                           </Badge>
-                          <span className="font-medium">{entry.skillName}</span>
                           {entry.appliedToSkill && <StatusPill status="done" label="已回写 SKILL.md" />}
                         </div>
-                        <div className="text-xs text-muted-foreground">{entry.summary}</div>
+                        <div className="text-xs leading-relaxed text-muted-foreground">{entry.summary}</div>
                       </div>
-                      <span className="text-xs tabular-nums text-muted-foreground">{formatTime(entry.at)}</span>
+                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatTime(entry.at)}</span>
                     </div>
-                  ))}
-                </section>
-              )}
-            </TabsContent>
+                  );
+                })}
+              </section>
+            )}
+          </TabsContent>
 
-            {/* 设置 */}
-            <TabsContent value="settings" className="space-y-3">
+          {/* 设置 */}
+          <TabsContent value="settings" className="space-y-3">
+            <div className="grid gap-4 lg:grid-cols-2">
               <section className={panel} aria-label="系统信息">
                 <div className="border-b px-4 py-3 font-medium">系统信息</div>
-                <dl className="grid gap-x-6 gap-y-4 p-4 text-xs sm:grid-cols-2 lg:grid-cols-3">
-                  <div><dt className="text-muted-foreground">系统名称</dt><dd className="mt-1 font-medium">{currentSystemLabel}</dd></div>
-                  <div><dt className="text-muted-foreground">系统标识</dt><dd className="mt-1 font-mono">{project || 'default'}</dd></div>
-                  <div><dt className="text-muted-foreground">默认环境</dt><dd className="mt-1">云盘工作区{execution ? ' + Git 仓库' : '（可选接 Git）'}</dd></div>
-                  <div><dt className="text-muted-foreground">技能沉淀团队</dt><dd className="mt-1 font-mono">{currentTeam ?? '—'}</dd></div>
-                  <div><dt className="text-muted-foreground">工单 / 技能</dt><dd className="mt-1 tabular-nums">{stats?.requirements ?? list.length} / {skillList.length}</dd></div>
-                  <div><dt className="text-muted-foreground">执行层</dt><dd className="mt-1 font-mono">{execution?.layer || '云盘工作区'}</dd></div>
+                <dl className="grid gap-x-6 gap-y-4 p-4 sm:grid-cols-2">
+                  <div><dt className="text-xs text-muted-foreground">系统名称</dt><dd className="mt-1 font-medium">{currentSystemLabel}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">系统标识</dt><dd className="mt-1 font-mono">{project || 'default'}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">默认环境</dt><dd className="mt-1">云盘工作区{execution ? ' + Git 仓库' : '（可选接 Git）'}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">技能沉淀团队</dt><dd className="mt-1 font-mono">{currentTeam ?? '—'}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">工单 / 技能</dt><dd className="mt-1 tabular-nums">{stats?.requirements ?? list.length} / {skillList.length}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">执行层</dt><dd className="mt-1 font-mono">{execution?.layer || '云盘工作区'}</dd></div>
                 </dl>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/30 px-4 py-2.5 text-xs text-muted-foreground">
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t bg-muted/30 px-4 py-2.5 text-xs text-muted-foreground">
                   <span>运行环境、Git 仓库绑定与 UAT 发布进度在「环境」页管理。</span>
                   <Button size="sm" variant="outline" onClick={() => setActiveTab('environment')}>
                     <Server /> 前往环境与发布
@@ -739,7 +766,7 @@ export function SoloDevSection() {
                 </div>
               </section>
 
-              <section className={`${panel} max-w-2xl`} aria-label="IM 接入">
+              <section className={panel} aria-label="IM 接入">
                 <div className="flex items-center gap-1.5 border-b px-4 py-3 font-medium">
                   <Send className="size-4 text-muted-foreground" /> IM 接入
                   <span className="ml-1 text-xs font-normal text-muted-foreground">模拟消息接单</span>
@@ -749,9 +776,9 @@ export function SoloDevSection() {
                     企业微信等 IM 或配置化多源同步可调用同一入口，为当前系统自动提取标题、标签并拆解角色任务。
                   </p>
                   <form onSubmit={submitIntake} className="space-y-2.5">
-                    <Input value={imFrom} onChange={(e) => setImFrom(e.target.value)} aria-label="IM 发送者" placeholder="@发送者" className="h-9 text-xs" />
+                    <Input value={imFrom} onChange={(e) => setImFrom(e.target.value)} aria-label="IM 发送者" placeholder="@发送者" className="h-9 text-sm" />
                     <Textarea value={imText} onChange={(e) => setImText(e.target.value)} rows={3}
-                      aria-label="IM 消息内容" placeholder="第一行作为标题，后续作为需求说明" className="text-xs" />
+                      aria-label="IM 消息内容" placeholder="第一行作为标题，后续作为需求说明" className="text-sm" />
                     {imError && <p role="alert" className="text-xs text-status-failed">{imError}</p>}
                     <Button type="submit" size="sm" disabled={intake.isPending}>
                       {intake.isPending ? <LoaderCircle className="animate-spin" /> : <Plus />} 从 IM 文本生成需求
@@ -763,9 +790,9 @@ export function SoloDevSection() {
                   </div>
                 </div>
               </section>
-            </TabsContent>
-          </Tabs>
-        </>
+            </div>
+          </TabsContent>
+        </Tabs>
       )}
 
       {/* 新建系统对话框（提交首条工单自动建档） */}
