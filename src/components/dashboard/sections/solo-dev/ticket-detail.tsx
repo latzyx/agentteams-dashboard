@@ -12,13 +12,34 @@ import {
   sourceLabels, statusLabels, timelineActionLabels,
   type SoloRequirement,
 } from '@/lib/solo-dev-api';
-import { formatTime, muted, panel, statusTone } from './solo-dev-ui';
+import {
+  formatTime, LIFECYCLE_STEPS, lifecycleIndex, muted, nextActionLabel, panel, statusTone,
+} from './solo-dev-ui';
 
 function timelineTone(action: string): string {
   if (['done', 'merged', 'delivered'].includes(action)) return 'text-emerald-600 dark:text-emerald-400';
   if (['needs_human', 'self-heal-failed'].includes(action)) return 'text-red-600 dark:text-red-400';
   if (['self-heal', 'verifying'].includes(action)) return 'text-amber-600 dark:text-amber-400';
   return 'text-primary';
+}
+
+function lifecycleNote(status: SoloRequirement['status'], hasSession: boolean): string {
+  switch (status) {
+    case 'intake':
+      return '工单已接入，下一步自动拆解为分析、开发、回归、交付四个角色步骤。';
+    case 'planned':
+      return hasSession ? '下一步从 Git 基线获取环境到沙箱并开始开发。' : '下一步从云盘基线获取环境到沙箱工作区并开始修复。';
+    case 'working':
+      return `环境已在${hasSession ? ' Git 沙箱分支' : '云盘沙箱工作区'}中开发，下一步在沙箱内运行回归测试与自愈。`;
+    case 'verifying':
+      return '沙箱测试已通过，下一步发布到 UAT 测试环境等待人工验收。';
+    case 'delivered':
+      return '已发布到 UAT 测试环境；人工验收通过后合回基线并沉淀技能。';
+    case 'done':
+      return 'UAT 验收通过，已回写基线并沉淀技能；可提交验收反馈继续优化技能。';
+    default:
+      return '自修达到上限，工单已阻塞；人工修复后可重新推进。';
+  }
 }
 
 export function TicketDetail({
@@ -85,6 +106,51 @@ export function TicketDetail({
                 <Badge key={name} className="gap-1"><Sparkles className="size-3" />{name}</Badge>
               ))}
             </div>
+          )}
+        </section>
+
+        <section className={`${panel} space-y-3 p-4`} aria-label="环境与发布进度">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-medium">环境与发布</div>
+            <span className="text-xs text-muted-foreground">
+              {req.session ? `Git 沙箱 · ${req.session.sandbox || req.session.branch}` : '云盘工作区（无需 Git）'}
+            </span>
+          </div>
+          <ol className="grid gap-2 sm:grid-cols-4">
+            {LIFECYCLE_STEPS.map((step, index) => {
+              const active = lifecycleIndex(req.status);
+              const reached = index <= active;
+              const current = index === active && req.status !== 'needs_human';
+              return (
+                <li
+                  key={step.id}
+                  aria-current={current ? 'step' : undefined}
+                  className={`rounded-lg border p-2.5 ${
+                    current ? 'border-primary bg-primary/5'
+                      : reached ? 'bg-muted/40' : 'opacity-60'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-medium">
+                    <span className={`flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] ${
+                      current ? 'bg-primary text-primary-foreground'
+                        : reached ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-muted text-muted-foreground'
+                    }`}>
+                      {index + 1}
+                    </span>
+                    {step.label}
+                  </div>
+                  <div className="mt-1 text-[11px] text-muted-foreground">{step.hint}</div>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            {lifecycleNote(req.status, !!req.session)}
+          </p>
+          {req.status === 'needs_human' && (
+            <p role="alert" className="flex items-start gap-1.5 rounded-lg bg-red-500/10 p-2.5 text-xs text-red-700 dark:text-red-300">
+              <CircleAlert className="mt-0.5 size-4 shrink-0" /> 当前停留在沙箱阶段，需要人工处理后才能继续流转。
+            </p>
           )}
         </section>
 
@@ -179,12 +245,14 @@ export function TicketDetail({
           {open ? (
             <>
               <Button size="sm" className="w-full" disabled={busy} onClick={onRun}>
-                {busy ? <LoaderCircle className="animate-spin" /> : <Play />} 一键跑完
+                {busy ? <LoaderCircle className="animate-spin" /> : <Play />} 一键自动流转
               </Button>
               <Button size="sm" variant="outline" className="w-full" disabled={busy} onClick={onStep}>
-                推进一步
+                {nextActionLabel(req.status)}
               </Button>
-              <p className="text-xs text-muted-foreground">按角色任务逐步推进；检查失败会自动自修，最多 2 次，耗尽转待人工。</p>
+              <p className="text-xs text-muted-foreground">
+                流程：云盘基线 → 获取环境到沙箱开发 → 沙箱测试 → 发布 UAT → 验收沉淀；检查失败自动自修，最多 2 次，耗尽转人工。
+              </p>
             </>
           ) : (
             <p className="text-xs text-muted-foreground">

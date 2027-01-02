@@ -253,11 +253,11 @@ export const soloProjectNamePattern = /^[a-z][a-z0-9-]{2,63}$/;
 
 export const statusLabels: Record<RequirementStatus, string> = {
   intake: '待接入',
-  planned: '已拆解',
-  working: '开发中',
-  verifying: '回归自修',
-  delivered: '已交付',
-  done: '已沉淀',
+  planned: '待入沙箱',
+  working: '沙箱开发',
+  verifying: '沙箱测试',
+  delivered: 'UAT 待验收',
+  done: '已验收沉淀',
   needs_human: '待人工',
 };
 

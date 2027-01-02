@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { soloDevApi } from '@/lib/solo-dev-api';
@@ -43,6 +43,9 @@ type MockRefine = {
 };
 let refineStore: MockRefine[] = [];
 let bindingExecution: Record<string, unknown> | null = null;
+let requirementsData: Array<Record<string, unknown>> = [];
+let workspaceFiles: Array<Record<string, unknown>> = [];
+let projectsData: Array<{ name: string; team: string }> = [];
 
 const req = {
   id: 'req-1', title: '为表单增加必填项校验', body: '提交时校验', source: 'demo',
@@ -50,7 +53,7 @@ const req = {
   createdAt: '2027-01-01T00:00:00Z', updatedAt: '2027-01-01T00:01:00Z',
   skillName: 'solo-form-validation', matchedSkills: [],
   healAttempts: 1, plan: [], runs: [],
-  timeline: [{ at: '2027-01-01T00:00:30Z', actor: '回归自修', action: '交付', detail: '检查项全部通过' }],
+  timeline: [{ at: '2027-01-01T00:00:30Z', actor: '回归自修', action: 'done', detail: '检查项全部通过' }],
 };
 
 function mockApi() {
@@ -58,11 +61,14 @@ function mockApi() {
   configPayload = { ...configView };
   configPutStatus = 200;
   refineStore = [];
-  bindingExecution = {
-    layer: 'git-sandbox',
-    source: { kind: 'remote', url: 'https://git.local/demo.git' },
-    baseBranch: 'main',
-  };
+  bindingExecution = null;
+  requirementsData = [req];
+  workspaceFiles = [{
+    path: 'solodev/workspace/example/src/validation.js',
+    content: 'export const validate = () => true;',
+    updatedAt: req.updatedAt,
+  }];
+  projectsData = [{ name: 'web', team: 'web' }, { name: 'ops', team: 'ops' }];
   vi.stubGlobal('fetch', vi.fn(async (input: string, options: RequestInit = {}) => {
     const call: Call = {
       url: String(input), method: options.method ?? 'GET',
@@ -73,22 +79,25 @@ function mockApi() {
     if (call.method === 'GET' && path.includes('/overview')) {
       return Response.json({
         team: 'solo-dev-team', stages: [{ id: 'done', label: '技能沉淀', count: 1 }],
-        stats: { requirements: 1, done: 1, skills: 1, learning: 1, reuses: 0, heals: 1, needsHuman: 0 },
+        stats: {
+          requirements: requirementsData.length, done: 1, skills: 1, learning: 1,
+          reuses: 0, heals: 1, needsHuman: 0,
+        },
         recentEvents: [], intakeExample: '请为表单增加必填项校验',
       });
     }
-    if (call.method === 'GET' && path.includes('/requirements')) return Response.json({ requirements: [req] });
+    if (call.method === 'GET' && path.includes('/requirements')) return Response.json({ requirements: requirementsData });
     if (call.method === 'GET' && path.includes('/skills')) {
       return Response.json({ skills: [{ name: 'solo-form-validation', version: 2, path: 'teams/solo-dev-team/skills/solo-form-validation/SKILL.md', description: '校验流程', cue: '表单校验场景', tags: ['表单'], steps: ['实现校验'], lessons: ['提示定位到字段'], reuseCount: 0, createdAt: req.createdAt, updatedAt: req.updatedAt }] });
     }
     if (call.method === 'GET' && path.includes('/learning')) return Response.json({ learning: [] });
-    if (call.method === 'GET' && path.includes('/workspace')) return Response.json({ files: [] });
+    if (call.method === 'GET' && path.includes('/workspace')) return Response.json({ files: workspaceFiles });
     if (path.includes('/binding')) {
       if (call.method === 'POST') {
         const body = (call.body ?? {}) as { repo?: unknown; baseBranch?: string };
         return Response.json({ execution: { layer: 'git-sandbox', source: body.repo, baseBranch: body.baseBranch } });
       }
-      return Response.json({ execution: path.includes('/projects/') ? null : bindingExecution });
+      return Response.json({ execution: bindingExecution });
     }
     if (path.includes('/refine')) {
       const actionMatch = path.match(/\/refine\/([^/]+)\/(proposal|probe|review)\/?$/);
@@ -127,6 +136,7 @@ function mockApi() {
     if (call.method === 'POST' && path.includes('/feedback')) return Response.json({ id: 'learn-1', requirementId: 'req-1', skillName: 'solo-form-validation', kind: 'feedback', rating: 2, summary: '修正提示', appliedToSkill: true, at: req.updatedAt });
     if (call.method === 'POST' && path.includes('/intake')) return Response.json({ ...req, id: 'req-2', source: 'im', status: 'planned' });
     if (call.method === 'POST' && path.includes('/requirements')) return Response.json({ ...req, id: 'req-new', status: 'planned' });
+    if (call.method === 'POST' && path.includes('/step')) return Response.json({ ...requirementsData[0], status: 'working' });
     if (path.includes('/solo-dev/config')) {
       if (call.method === 'PUT') {
         if (configPutStatus !== 200) {
@@ -141,7 +151,7 @@ function mockApi() {
       return Response.json(configPayload);
     }
     if (call.method === 'GET' && path.includes('/solo-dev/projects')) {
-      return Response.json({ projects: [{ name: 'web', team: 'web' }], defaultTeam: 'solo-dev-team' });
+      return Response.json({ projects: projectsData, defaultTeam: 'solo-dev-team' });
     }
     return Response.json({});
   }));
@@ -159,53 +169,62 @@ async function selectTab(name: RegExp) {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('一人开发团队页面', () => {
-  it('概览展示统计与流程，工单清单为表格并可点进详情提交反馈', async () => {
+  it('默认进入工单清单：阶段统计、搜索、阶段筛选', async () => {
     mockApi();
     view();
-    expect(await screen.findByText('自动化流程')).toBeInTheDocument();
-    expect(screen.getByText('工单总数')).toBeInTheDocument();
-    await selectTab(/工单 \(1\)/);
     expect(await screen.findByText('工单清单 (1)')).toBeInTheDocument();
-    await selectTab(/技能 \(1\)/);
-    expect(await screen.findByText('solo-form-validation')).toBeInTheDocument();
-    expect(screen.getByText(/表单校验场景/)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '阶段统计' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '工单 为表单增加必填项校验' })).toBeInTheDocument();
 
-    await selectTab(/工单 \(1\)/);
-    fireEvent.click(await screen.findByRole('button', { name: '工单 为表单增加必填项校验' }));
-    expect(await screen.findByRole('heading', { name: '为表单增加必填项校验' })).toBeInTheDocument();
-    // 低分必须写纠正意见
-    fireEvent.click(screen.getByRole('radio', { name: '2 分' }));
-    fireEvent.click(screen.getByRole('button', { name: '提交反馈' }));
-    expect(await screen.findByText(/评分 ≤ 3 时请填写纠正意见/)).toBeInTheDocument();
-    expect(calls.some((c) => c.method === 'POST' && c.url.includes('/feedback'))).toBe(false);
-
-    fireEvent.change(screen.getByLabelText('纠正或评价'), { target: { value: '修正：提示要定位到字段' } });
-    fireEvent.click(screen.getByRole('button', { name: '提交反馈' }));
-    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.includes('/feedback'))).toBe(true));
-  });
-
-  it('工单清单支持搜索与状态筛选', async () => {
-    mockApi();
-    view();
-    await screen.findByText('自动化流程');
-    await selectTab(/工单 \(1\)/);
-    await screen.findByText('工单清单 (1)');
     fireEvent.change(screen.getByLabelText('搜索工单'), { target: { value: '不存在的关键字' } });
     expect(screen.getByText('没有符合当前搜索 / 筛选条件的工单。')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
     expect(screen.getByRole('button', { name: '工单 为表单增加必填项校验' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /待人工 0/ }));
+    const filters = screen.getByRole('group', { name: '阶段筛选' });
+    fireEvent.click(within(filters).getByRole('button', { name: /待人工 0/ }));
     expect(screen.getByText('没有符合当前搜索 / 筛选条件的工单。')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /已沉淀 1/ }));
+    fireEvent.click(within(filters).getByRole('button', { name: /已沉淀 1/ }));
     expect(screen.getByRole('button', { name: '工单 为表单增加必填项校验' })).toBeInTheDocument();
+  });
+
+  it('工单多时分页、切换每页条数并按优先级排序', async () => {
+    mockApi();
+    requirementsData = Array.from({ length: 25 }, (_, index) => {
+      const n = String(index + 1).padStart(2, '0');
+      return {
+        ...req,
+        id: `req-${n}`,
+        title: `工单 T${n}`,
+        priority: index === 0 ? 'P0' : 'P1',
+        createdAt: `2027-01-${n}T00:00:00Z`,
+        updatedAt: `2027-01-${n}T00:00:00Z`,
+      };
+    });
+    view();
+    expect(await screen.findByText('工单清单 (25)')).toBeInTheDocument();
+    expect(await screen.findByText('第 1-20 条，共 25 条')).toBeInTheDocument();
+    // 默认按更新时间倒序：最新的 T25 在第一页，最早的 T01 在第二页
+    expect(screen.getByRole('button', { name: '工单 工单 T25' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '工单 工单 T01' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /下一页/ }));
+    expect(screen.getByText('第 21-25 条，共 25 条')).toBeInTheDocument();
+    expect(screen.getByText('第 2 / 2 页')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '工单 工单 T01' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('每页条数'), { target: { value: '10' } });
+    expect(screen.getByText('第 1-10 条，共 25 条')).toBeInTheDocument();
+    expect(screen.getByText('第 1 / 3 页')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('排序方式'), { target: { value: 'priority' } });
+    const rows = screen.getAllByRole('button', { name: /^工单 工单 T/ });
+    expect(rows[0]).toHaveAccessibleName('工单 工单 T01');
   });
 
   it('通过对话框提交新工单', async () => {
     mockApi();
     view();
-    await screen.findByText('自动化流程');
-    await selectTab(/工单 \(1\)/);
     await screen.findByText('工单清单 (1)');
     fireEvent.click(screen.getByRole('button', { name: /提交工单/ }));
     fireEvent.change(await screen.findByLabelText('工单标题'), { target: { value: '为列表增加筛选' } });
@@ -219,27 +238,40 @@ describe('一人开发团队页面', () => {
     });
   });
 
-  it('技能沉淀、自我学习与设置页 IM 接单', async () => {
+  it('技能沉淀、设置页 IM 接单与跳转环境页', async () => {
     mockApi();
     view();
-    await screen.findByText('自动化流程');
+    await screen.findByText('工单清单 (1)');
     await selectTab(/技能 \(1\)/);
     expect(await screen.findByText('solo-form-validation')).toBeInTheDocument();
     expect(screen.getByText(/提示定位到字段/)).toBeInTheDocument();
+
     await selectTab(/设置/);
+    expect(await screen.findByText('系统信息')).toBeInTheDocument();
     fireEvent.change(await screen.findByLabelText('IM 消息内容'), { target: { value: '请为表单增加校验提示' } });
     fireEvent.click(screen.getByRole('button', { name: /从 IM 文本生成需求/ }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.includes('/intake'))).toBe(true));
+
+    fireEvent.click(screen.getByRole('button', { name: /前往环境与发布/ }));
+    expect(await screen.findByText('工单环境流水线')).toBeInTheDocument();
   });
 
-  it('多系统：系统列表切换后按路径寻址整页刷新', async () => {
+  it('多系统：系统列表可搜索，切换后按路径寻址整页刷新', async () => {
     mockApi();
     view();
-    await screen.findByText('自动化流程');
+    await screen.findByText('工单清单 (1)');
     expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/overview/'))).toBe(true);
     expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/'))).toBe(false);
 
     expect(await screen.findByRole('button', { name: '系统 默认系统' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '系统 web' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('搜索系统'), { target: { value: 'ops' } });
+    expect(screen.getByRole('button', { name: '系统 ops' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '系统 web' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('搜索系统'), { target: { value: '没有这个系统' } });
+    expect(screen.getByText(/没有匹配/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('搜索系统'), { target: { value: '' } });
+
     fireEvent.click(screen.getByRole('button', { name: '系统 web' }));
     await waitFor(() =>
       expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/overview/'))).toBe(true),
@@ -253,11 +285,12 @@ describe('一人开发团队页面', () => {
     );
   });
 
-  it('新建系统：提交首条工单自动建档，非法系统名不发请求', async () => {
+  it('新建系统：说明默认云盘工作区，非法系统名不发请求', async () => {
     mockApi();
     view();
-    await screen.findByText('自动化流程');
+    await screen.findByText('工单清单 (1)');
     fireEvent.click(screen.getByRole('button', { name: /新建系统/ }));
+    expect(await screen.findByText(/每个系统默认使用云盘工作区（无需 Git）/)).toBeInTheDocument();
     fireEvent.change(await screen.findByLabelText('系统名称'), { target: { value: 'DEMO' } });
     fireEvent.change(screen.getByLabelText('工单标题'), { target: { value: '为示例系统增加健康检查页' } });
     fireEvent.click(screen.getByRole('button', { name: /创建系统并接入工单/ }));
@@ -271,33 +304,80 @@ describe('一人开发团队页面', () => {
     );
   });
 
-  it('工单详情展示交互记录与侧栏，并可返回工单清单', async () => {
+  it('工单详情：环境流水线、交互记录、反馈校验与返回', async () => {
     mockApi();
     view();
-    await screen.findByText('自动化流程');
-    await selectTab(/工单 \(1\)/);
+    await screen.findByText('工单清单 (1)');
     const row = await screen.findByRole('button', { name: '工单 为表单增加必填项校验' });
     expect(screen.queryByRole('heading', { name: '为表单增加必填项校验' })).not.toBeInTheDocument();
     fireEvent.click(row);
     expect(await screen.findByRole('heading', { name: '为表单增加必填项校验' })).toBeInTheDocument();
+    expect(screen.getByText('环境与发布')).toBeInTheDocument();
+    expect(screen.getByText('云盘工作区（无需 Git）')).toBeInTheDocument();
+    expect(screen.getByText('基线环境')).toBeInTheDocument();
+    expect(screen.getByText('沙箱开发测试')).toBeInTheDocument();
+    expect(screen.getByText('UAT 测试环境')).toBeInTheDocument();
+    expect(screen.getByText('验收沉淀', { selector: 'div' })).toBeInTheDocument();
     expect(screen.getByText('交互记录（1）')).toBeInTheDocument();
     expect(screen.getByText('检查项全部通过')).toBeInTheDocument();
-    expect(screen.queryByText('执行 / 回归 / 自修记录')).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: '工单操作' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '工单属性' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('radio', { name: '2 分' }));
+    fireEvent.click(screen.getByRole('button', { name: '提交反馈' }));
+    expect(await screen.findByText(/评分 ≤ 3 时请填写纠正意见/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'POST' && c.url.includes('/feedback'))).toBe(false);
+    fireEvent.change(screen.getByLabelText('纠正或评价'), { target: { value: '修正：提示要定位到字段' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交反馈' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.includes('/feedback'))).toBe(true));
+
     fireEvent.click(screen.getByRole('button', { name: /返回工单清单/ }));
     await waitFor(() => expect(screen.getByText('工单清单 (1)')).toBeInTheDocument());
-    expect(screen.queryByRole('heading', { name: '为表单增加必填项校验' })).not.toBeInTheDocument();
   });
 
-  it('设置页展示独立 Git 仓库连接并通过对话框保存绑定', async () => {
+  it('待入沙箱工单的动作按钮为「获取环境到沙箱」并推进状态', async () => {
+    mockApi();
+    requirementsData = [{ ...req, status: 'planned', timeline: [], session: undefined }];
+    view();
+    await screen.findByText('工单清单 (1)');
+    fireEvent.click(await screen.findByRole('button', { name: '工单 为表单增加必填项校验' }));
+    expect(await screen.findByRole('button', { name: '获取环境到沙箱' })).toBeInTheDocument();
+    expect(screen.getByText(/下一步从云盘基线获取环境到沙箱工作区并开始修复/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '获取环境到沙箱' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.includes('/requirements/req-1/step'))).toBe(true));
+  });
+
+  it('环境页：默认云盘工作区、阶段流水线计数可点击筛选', async () => {
+    mockApi();
+    requirementsData = [
+      req,
+      { ...req, id: 'req-uat', title: 'UAT 待验收工单', status: 'delivered', updatedAt: '2027-01-01T03:00:00Z' },
+      { ...req, id: 'req-dev', title: '沙箱中的工单', status: 'working', updatedAt: '2027-01-01T02:00:00Z' },
+    ];
+    view();
+    await screen.findByText('工单清单 (3)');
+    await selectTab(/环境/);
+    expect(await screen.findByText('默认环境')).toBeInTheDocument();
+    expect(screen.getAllByText('云盘工作区').length).toBeGreaterThan(0);
+    expect(screen.getByText('无需 Git')).toBeInTheDocument();
+    expect(screen.getByText('enterprise/solo-dev.json')).toBeInTheDocument();
+    expect(await screen.findByText(/1 个 · 最近更新/)).toBeInTheDocument();
+    expect(await screen.findByText('未连接 · 使用云盘工作区')).toBeInTheDocument();
+    expect(screen.getByText(/默认存放在云盘工作区（无需 Git）/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '筛选 UAT 测试环境 工单' }));
+    expect(await screen.findByText('工单清单 (3)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '工单 UAT 待验收工单' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '工单 为表单增加必填项校验' })).not.toBeInTheDocument();
+  });
+
+  it('环境页：绑定 Git 仓库对话框校验并保存绑定', async () => {
     mockApi();
     view();
-    await screen.findByText('自动化流程');
-    await selectTab(/设置/);
-    expect(await screen.findByText('Git 仓库与运行环境')).toBeInTheDocument();
-    expect((await screen.findAllByText(/https:\/\/git.local\/demo.git/)).length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('button', { name: '修改绑定' }));
+    await screen.findByText('工单清单 (1)');
+    await selectTab(/环境/);
+    expect(await screen.findByText('Git 仓库（可选）')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: /连接 Git 仓库/ }));
     fireEvent.change(await screen.findByLabelText('仓库地址'), { target: { value: 'https://git.local/new.git' } });
     fireEvent.change(screen.getByLabelText('基线分支'), { target: { value: 'develop' } });
     fireEvent.click(screen.getByRole('button', { name: /保存绑定/ }));
@@ -305,9 +385,10 @@ describe('一人开发团队页面', () => {
       const post = calls.find((c) => c.method === 'POST' && c.url.includes('/solo-dev/binding'));
       expect(post?.body).toEqual({ repo: { kind: 'remote', url: 'https://git.local/new.git' }, baseBranch: 'develop' });
     });
+    expect((await screen.findAllByText(/https:\/\/git.local\/new.git/)).length).toBeGreaterThan(0);
   });
 
-  it('设置页：全局未启用 git-sandbox 时提示并可跳到运行配置，零值时间不显示', async () => {
+  it('环境页：未启用 git-sandbox 时提示并跳转运行配置，零值时间不显示', async () => {
     mockApi();
     bindingExecution = null;
     configPayload = {
@@ -321,11 +402,12 @@ describe('一人开发团队页面', () => {
       },
     };
     view();
-    await screen.findByText('自动化流程');
-    await selectTab(/设置/);
-    expect(await screen.findByText('尚未连接独立 Git 仓库')).toBeInTheDocument();
-    expect(await screen.findByText(/连接独立 Git 仓库需要先启用 git-sandbox 执行层/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /前往运行配置（全局）/ }));
+    await screen.findByText('工单清单 (1)');
+    await selectTab(/环境/);
+    expect(await screen.findByText('启用 git-sandbox 执行层')).toBeInTheDocument();
+    expect(await screen.findByText(/Git 沙箱未启用/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/当前全局执行层/)).length).toBeGreaterThan(0);
+    fireEvent.click(await screen.findByRole('button', { name: /前往运行配置（全局）/ }));
     expect(await screen.findByText('尚未在后台保存过配置')).toBeInTheDocument();
     expect(screen.getByText('当前生效值（全局，对所有系统生效）')).toBeInTheDocument();
   });
@@ -333,7 +415,7 @@ describe('一人开发团队页面', () => {
   it('技能精炼实验：创建、提交候选编辑、跑探针、人工采纳', async () => {
     mockApi();
     view();
-    await screen.findByText('自动化流程');
+    await screen.findByText('工单清单 (1)');
     await selectTab(/精炼实验/);
     expect(await screen.findByText('技能精炼实验（0）')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText('精炼基线工单')).not.toBeDisabled());
@@ -363,7 +445,7 @@ describe('一人开发团队页面', () => {
   it('运行配置：展示生效来源与环境变量名，保存后 PUT 五字段并刷新视图', async () => {
     mockApi();
     view();
-    await screen.findByText('自动化流程');
+    await screen.findByText('工单清单 (1)');
     await selectTab(/运行配置（全局）/);
     expect(await screen.findByText('C:/solodev-rt')).toBeInTheDocument();
     expect(screen.getAllByText('后台已配置').length).toBeGreaterThan(0);
@@ -403,7 +485,7 @@ describe('一人开发团队页面', () => {
       registered: { execAdapters: [], refineProposers: [] },
     };
     view();
-    await screen.findByText('自动化流程');
+    await screen.findByText('工单清单 (1)');
     await selectTab(/运行配置（全局）/);
     expect(
       await screen.findByText('harness 运行时仅在 git-sandbox 执行层下生效，当前执行层为 embedded，已回退 builtin'),
