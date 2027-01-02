@@ -40,6 +40,11 @@ function mockApi() {
     if (call.method === 'GET' && path.includes('/workspace')) return Response.json({ files: [] });
     if (call.method === 'POST' && path.includes('/feedback')) return Response.json({ id: 'learn-1', requirementId: 'req-1', skillName: 'solo-form-validation', kind: 'feedback', rating: 2, summary: '修正提示', appliedToSkill: true, at: req.updatedAt });
     if (call.method === 'POST' && path.includes('/intake')) return Response.json({ ...req, id: 'req-2', source: 'im', status: 'planned' });
+    if (call.method === 'POST' && path.includes('/requirements')) return Response.json({ ...req, id: 'req-new', status: 'planned' });
+    // 项目列表（精确 URL；projects/<name>/… 会被上面的分支先接住）
+    if (call.method === 'GET' && path.includes('/solo-dev/projects')) {
+      return Response.json({ projects: [{ name: 'web', team: 'web' }], defaultTeam: 'solo-dev-team' });
+    }
     return Response.json({});
   }));
 }
@@ -75,6 +80,42 @@ describe('一人开发团队页面', () => {
     fireEvent.change(screen.getByLabelText('IM 消息内容'), { target: { value: '请为表单增加校验提示' } });
     fireEvent.click(screen.getByRole('button', { name: '从 IM 文本生成需求' }));
     await waitFor(() => expect(calls.some(c => c.method === 'POST' && c.url.includes('/intake'))).toBe(true));
+  });
+
+  it('多项目：切换器列出项目，切换后按路径寻址整页刷新', async () => {
+    mockApi();
+    view();
+    // 默认项目走旧路径，不带 /projects/
+    await screen.findAllByText('为表单增加必填项校验');
+    expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/overview/'))).toBe(true);
+    // 命名项目寻址不应出现在默认页（/solo-dev/projects/ 仅为项目列表本身）
+    expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/'))).toBe(false);
+
+    fireEvent.change(screen.getByLabelText('项目'), { target: { value: 'web' } });
+    await waitFor(() =>
+      expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/overview/'))).toBe(true),
+    );
+    expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/requirements/'))).toBe(true);
+    expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/skills/'))).toBe(true);
+  });
+
+  it('多项目：作为新项目提交首条需求自动建档，非法项目名不发请求', async () => {
+    mockApi();
+    view();
+    await screen.findAllByText('为表单增加必填项校验');
+
+    fireEvent.click(screen.getByRole('button', { name: '作为新项目提交…' }));
+    fireEvent.change(screen.getByLabelText('新项目名称'), { target: { value: 'DEMO' } });
+    fireEvent.change(screen.getByLabelText('需求标题'), { target: { value: '为示例系统增加健康检查页' } });
+    fireEvent.click(screen.getByRole('button', { name: '创建项目并接单' }));
+    // 客户端先按 ^[a-z][a-z0-9-]{2,63}$ 校验，不合法不发请求
+    expect(calls.some(c => c.method === 'POST')).toBe(false);
+
+    fireEvent.change(screen.getByLabelText('新项目名称'), { target: { value: 'demo-app' } });
+    fireEvent.click(screen.getByRole('button', { name: '创建项目并接单' }));
+    await waitFor(() =>
+      expect(calls.some(c => c.method === 'POST' && c.url.includes('/solo-dev/projects/demo-app/requirements/'))).toBe(true),
+    );
   });
 });
 

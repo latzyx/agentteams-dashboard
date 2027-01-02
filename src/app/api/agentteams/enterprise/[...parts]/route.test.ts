@@ -361,4 +361,49 @@ describe('enterprise proxy route authorization', () => {
       (await POST(req('solo-dev/demo', { method: 'POST', cookie: member, headers: sameOrigin, body: '{}' }), ctx('solo-dev', 'demo'))).status,
     ).toBe(403);
   });
+
+  it('whitelists solo-dev multi-project addressing and rejects unknown shapes', async () => {
+    const admin = sessionCookie('admin', 1);
+    for (const [method, parts] of [
+      ['GET', ['solo-dev', 'projects']],
+      ['GET', ['solo-dev', 'projects', 'web', 'overview']],
+      ['GET', ['solo-dev', 'projects', 'web', 'requirements']],
+      ['POST', ['solo-dev', 'projects', 'web', 'requirements']],
+      ['POST', ['solo-dev', 'projects', 'web', 'demo']],
+      ['POST', ['solo-dev', 'projects', 'web', 'requirements', 'req-1', 'step']],
+    ] as const) {
+      upstream.mockResolvedValueOnce(Response.json({ ok: true }));
+      const handler = method === 'GET' ? GET : POST;
+      const res = await handler(
+        req(parts.join('/'), {
+          method,
+          cookie: admin,
+          headers: sameOrigin,
+          ...(method === 'POST' ? { body: '{}' } : {}),
+        }),
+        ctx(...parts),
+      );
+      expect(res.status).toBe(200);
+    }
+    // 项目名不合法（^[a-z][a-z0-9-]{2,63}$）或路径形状未知 → 白名单直接 404
+    for (const [method, parts] of [
+      ['GET', ['solo-dev', 'projects', 'Web', 'overview']],
+      ['GET', ['solo-dev', 'projects', 'ab', 'overview']],
+      ['GET', ['solo-dev', 'projects', 'web', 'unknown']],
+      ['POST', ['solo-dev', 'projects', 'web', 'intake2']],
+    ] as const) {
+      const handler = method === 'GET' ? GET : POST;
+      const res = await handler(
+        req(parts.join('/'), {
+          method,
+          cookie: admin,
+          headers: sameOrigin,
+          ...(method === 'POST' ? { body: '{}' } : {}),
+        }),
+        ctx(...parts),
+      );
+      expect(res.status).toBe(404);
+    }
+    expect(upstream).toHaveBeenCalledTimes(6);
+  });
 });

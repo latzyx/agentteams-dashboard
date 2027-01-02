@@ -117,6 +117,20 @@ export interface DemoResult {
   statuses: string[];
 }
 
+/** 命名项目：一份状态文档 enterprise/solo-dev/<project>.json，与默认项目完全隔离。 */
+export interface SoloProjectInfo {
+  name: string;
+  team: string;
+}
+
+export interface SoloProjects {
+  projects: SoloProjectInfo[];
+  defaultTeam: string;
+}
+
+/** 项目名规则（docs/design/solo-dev-team.zh-CN.md §11.1）：3-64 位小写字母、数字、连字符，字母开头。 */
+export const soloProjectNamePattern = /^[a-z][a-z0-9-]{2,63}$/;
+
 export const statusLabels: Record<RequirementStatus, string> = {
   intake: '待接入',
   planned: '已拆解',
@@ -145,32 +159,48 @@ async function soloRequest<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const fallback =
-      res.status === 404 || res.status === 405
-        ? '一人团队接口尚未启用，请确认 Controller 已开启企业能力并重启。'
-        : '请求失败，请刷新后重试';
+      res.status === 409
+        ? '状态已被并发修改，请刷新后重试'
+        : res.status === 404 || res.status === 405
+          ? '一人团队接口尚未启用，请确认 Controller 已开启企业能力并重启。'
+          : '请求失败，请刷新后重试';
     throw new ApiError(await extractErrorDetail(res, fallback), res.status, res.url);
   }
   return res.status === 204 ? (undefined as T) : res.json();
 }
 
+// 选「默认」项目走旧路径（不带参数）；命名项目走路径式
+// /projects/<name>/…，与旧路由一一对应（§11.2）。
+const scoped = (path: string, project?: string) =>
+  project ? 'projects/' + encodeURIComponent(project) + '/' + path : path;
+
 const post = <T>(path: string, body?: unknown) =>
   soloRequest<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
 
 export const soloDevApi = {
-  overview: () => soloRequest<SoloOverview>('overview'),
-  requirements: async () => (await soloRequest<{ requirements: SoloRequirement[] }>('requirements')).requirements,
-  requirement: (id: string) => soloRequest<SoloRequirement>('requirements/' + encodeURIComponent(id)),
-  create: (body: { title: string; body?: string; tags?: string[]; priority?: string }) =>
-    post<SoloRequirement>('requirements', body),
-  intake: (body: { source?: string; from?: string; text: string }) => post<SoloRequirement>('intake', body),
-  step: (id: string) => post<SoloRequirement>('requirements/' + encodeURIComponent(id) + '/step'),
-  run: (id: string) => post<SoloRequirement>('requirements/' + encodeURIComponent(id) + '/run'),
-  feedback: (id: string, body: { rating: number; comment: string }) =>
-    post<SoloLearning>('requirements/' + encodeURIComponent(id) + '/feedback', body),
-  skills: async () => (await soloRequest<{ skills: SoloSkill[] }>('skills')).skills,
-  learning: async () => (await soloRequest<{ learning: SoloLearning[] }>('learning')).learning,
-  workspace: async () => (await soloRequest<{ files: WorkspaceFile[] }>('workspace')).files,
-  demo: () => post<DemoResult>('demo'),
+  projects: () => soloRequest<SoloProjects>('projects'),
+  overview: (project?: string) => soloRequest<SoloOverview>(scoped('overview', project)),
+  requirements: async (project?: string) =>
+    (await soloRequest<{ requirements: SoloRequirement[] }>(scoped('requirements', project))).requirements,
+  requirement: (id: string, project?: string) =>
+    soloRequest<SoloRequirement>(scoped('requirements/' + encodeURIComponent(id), project)),
+  create: (body: { title: string; body?: string; tags?: string[]; priority?: string }, project?: string) =>
+    post<SoloRequirement>(scoped('requirements', project), body),
+  intake: (body: { source?: string; from?: string; text: string }, project?: string) =>
+    post<SoloRequirement>(scoped('intake', project), body),
+  step: (id: string, project?: string) =>
+    post<SoloRequirement>(scoped('requirements/' + encodeURIComponent(id) + '/step', project)),
+  run: (id: string, project?: string) =>
+    post<SoloRequirement>(scoped('requirements/' + encodeURIComponent(id) + '/run', project)),
+  feedback: (id: string, body: { rating: number; comment: string }, project?: string) =>
+    post<SoloLearning>(scoped('requirements/' + encodeURIComponent(id) + '/feedback', project), body),
+  skills: async (project?: string) =>
+    (await soloRequest<{ skills: SoloSkill[] }>(scoped('skills', project))).skills,
+  learning: async (project?: string) =>
+    (await soloRequest<{ learning: SoloLearning[] }>(scoped('learning', project))).learning,
+  workspace: async (project?: string) =>
+    (await soloRequest<{ files: WorkspaceFile[] }>(scoped('workspace', project))).files,
+  demo: (project?: string) => post<DemoResult>(scoped('demo', project)),
 };
 
 export const soloDevError = (err: unknown) => (err instanceof Error ? err.message : '操作失败，请重试');

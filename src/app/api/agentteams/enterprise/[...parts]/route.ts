@@ -14,6 +14,10 @@ const taskID = '[A-Za-z0-9][A-Za-z0-9._-]{0,127}';
 const shareName = '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?';
 const shareKind = '(worker|managed)';
 const syncSourceID = '[a-z0-9]([a-z0-9-]{0,63}[a-z0-9])?';
+// solo-dev 命名项目（docs/design/solo-dev-team.zh-CN.md §11.1）：
+// ^[a-z][a-z0-9-]{2,63}$；路径式寻址 solo-dev/projects/<project>/… 与旧路由一一对应。
+const soloProject = '[a-z][a-z0-9-]{2,63}';
+const soloBase = 'solo-dev\/(projects\/' + soloProject + '\/)?';
 const operations: Record<string, RegExp> = {
   GET: new RegExp(
     '^(me|organization|resources|sessions|autoscale|endpoints|cloud|cloud\/vpcs\/[a-zA-Z0-9_-]+\/connectivity|remote-agents|images|mcp|mcp\/[a-z0-9-]+\/tools|im\/options|im\/channels|im\/channels\/' +
@@ -34,7 +38,8 @@ const operations: Record<string, RegExp> = {
       shareName +
       '\/agents|tasks\/' +
       taskID +
-      '\/git\/(status|diff)|solo-dev\/(overview|requirements|skills|learning|workspace)|solo-dev\/requirements\/' +
+      '\/git\/(status|diff)|solo-dev\/projects|' + soloBase +
+      '(overview|requirements|skills|learning|workspace)|solo-dev\/(projects\/' + soloProject + '\/)?requirements\/' +
       taskID +
       '|sync-sources|sync-sources\/' +
       syncSourceID +
@@ -47,7 +52,9 @@ const operations: Record<string, RegExp> = {
       syncSourceID +
       '\/(sync|preview)|tasks\/' +
       taskID +
-      '\/git\/(prepare|commit)|solo-dev\/(requirements|intake|demo)|solo-dev\/requirements\/' +
+      '\/git\/(prepare|commit)|' + soloBase + '(requirements|intake|demo)|solo-dev\/(projects\/' +
+      soloProject +
+      '\/)?requirements\/' +
       taskID +
       '\/(step|run|feedback))$',
   ),

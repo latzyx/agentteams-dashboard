@@ -14,7 +14,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  soloDevApi, soloDevError, sourceLabels, statusLabels,
+  soloDevApi, soloDevError, soloProjectNamePattern, sourceLabels, statusLabels,
   type SoloRequirement,
 } from '@/lib/solo-dev-api';
 
@@ -35,6 +35,8 @@ function statusTone(status: string) {
 export function SoloDevSection() {
   const client = useQueryClient();
   const [tab, setTab] = useState('requirements');
+  // 当前项目：'' = 默认项目（走旧路径），命名项目走 /projects/<name>/…（§11.3）
+  const [project, setProject] = useState('');
   const [selectedId, setSelectedId] = useState<string>('');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -43,14 +45,22 @@ export function SoloDevSection() {
   const [imFrom, setImFrom] = useState('@lazy-zyx');
   const [rating, setRating] = useState('5');
   const [comment, setComment] = useState('');
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [newProjectName, setNewProjectName] = useState('');
 
-  const overview = useQuery({ queryKey: ['solo-dev', 'overview'], queryFn: soloDevApi.overview, retry: false });
-  const requirements = useQuery({ queryKey: ['solo-dev', 'requirements'], queryFn: soloDevApi.requirements, retry: false });
-  const skills = useQuery({ queryKey: ['solo-dev', 'skills'], queryFn: soloDevApi.skills, retry: false });
-  const learning = useQuery({ queryKey: ['solo-dev', 'learning'], queryFn: soloDevApi.learning, retry: false });
-  const workspace = useQuery({ queryKey: ['solo-dev', 'workspace'], queryFn: soloDevApi.workspace, retry: false });
+  const projects = useQuery({ queryKey: ['solo-dev', 'projects'], queryFn: soloDevApi.projects, retry: false });
+  const overview = useQuery({ queryKey: ['solo-dev', 'overview', project], queryFn: () => soloDevApi.overview(project), retry: false });
+  const requirements = useQuery({ queryKey: ['solo-dev', 'requirements', project], queryFn: () => soloDevApi.requirements(project), retry: false });
+  const skills = useQuery({ queryKey: ['solo-dev', 'skills', project], queryFn: () => soloDevApi.skills(project), retry: false });
+  const learning = useQuery({ queryKey: ['solo-dev', 'learning', project], queryFn: () => soloDevApi.learning(project), retry: false });
+  const workspace = useQuery({ queryKey: ['solo-dev', 'workspace', project], queryFn: () => soloDevApi.workspace(project), retry: false });
 
   const refreshAll = () => client.invalidateQueries({ queryKey: ['solo-dev'] });
+
+  const switchProject = (next: string) => {
+    setProject(next);
+    setSelectedId('');
+  };
 
   const useAction = <T,>(fn: () => Promise<T>, onDone?: (_value: T) => void) =>
     useMutation({
@@ -62,30 +72,43 @@ export function SoloDevSection() {
       onError: (err) => toast.error(soloDevError(err)),
     });
 
-  const demo = useAction(() => soloDevApi.demo(), (res) => {
+  const demo = useAction(() => soloDevApi.demo(project), (res) => {
     setSelectedId(res.secondRequirementId);
     toast.success(`演示闭环完成：沉淀 ${res.skillName} v${res.skillVersion}，复用 ${res.reuseCount} 次`);
   });
+  // 「作为新项目提交」时向后端 /projects/<name>/requirements 提交首条需求，自动建立项目（§11.3.3）
+  const createTarget = newProjectOpen ? newProjectName.trim() : '';
   const create = useAction(
-    () => soloDevApi.create({ title, body, priority, tags: title.split(/[\s,，]+/).filter(Boolean).slice(0, 6) }),
+    () => soloDevApi.create(
+      { title, body, priority, tags: title.split(/[\s,，]+/).filter(Boolean).slice(0, 6) },
+      createTarget || undefined,
+    ),
     (req) => {
       setSelectedId(req.id);
       setTitle('');
       setBody('');
-      toast.success('需求已接入并自动拆解为 4 个角色步骤');
+      if (createTarget) {
+        setProject(createTarget);
+        setSelectedId('');
+        setNewProjectName('');
+        setNewProjectOpen(false);
+        toast.success(`项目「${createTarget}」已建档，首条需求已接入`);
+      } else {
+        toast.success('需求已接入并自动拆解为 4 个角色步骤');
+      }
     },
   );
-  const intake = useAction(() => soloDevApi.intake({ source: 'im', from: imFrom, text: imText }), (req) => {
+  const intake = useAction(() => soloDevApi.intake({ source: 'im', from: imFrom, text: imText }, project), (req) => {
     setSelectedId(req.id);
     setImText('');
     toast.success(`IM 需求已接入：${req.title}`);
   });
-  const step = useAction(() => soloDevApi.step(selectedId), () => {});
-  const run = useAction(() => soloDevApi.run(selectedId), (req) => {
+  const step = useAction(() => soloDevApi.step(selectedId, project), () => {});
+  const run = useAction(() => soloDevApi.run(selectedId, project), (req) => {
     toast.success(req.status === 'needs_human' ? '自修已达上限，需要人工介入' : `需求已推进至「${statusLabels[req.status]}」`);
   });
   const feedback = useAction(
-    () => soloDevApi.feedback(selectedId, { rating: Number(rating), comment }),
+    () => soloDevApi.feedback(selectedId, { rating: Number(rating), comment }, project),
     (entry) => {
       setComment('');
       toast.success(entry.appliedToSkill ? '反馈已提炼为经验并回写到技能' : '反馈已记录');
@@ -94,16 +117,26 @@ export function SoloDevSection() {
 
   const list = requirements.data ?? [];
   const selected = list.find((r) => r.id === selectedId) ?? list[0];
+  const projectList = projects.data?.projects ?? [];
+  const currentTeam = project
+    ? projectList.find((p) => p.name === project)?.team ?? project
+    : projects.data?.defaultTeam;
   const skillList = skills.data ?? [];
   const learnList = learning.data ?? [];
   const fileList = workspace.data ?? [];
   const stats = overview.data?.stats;
-  const loading = overview.isFetching || requirements.isFetching || skills.isFetching || learning.isFetching;
-  const error = [overview.error, requirements.error, skills.error, learning.error].find(Boolean);
+  const loading =
+    projects.isFetching || overview.isFetching || requirements.isFetching || skills.isFetching || learning.isFetching;
+  const error = [projects.error, overview.error, requirements.error, skills.error, learning.error].find(Boolean);
 
   const submitCreate = (e: FormEvent) => {
     e.preventDefault();
-    if (title.trim()) create.mutate();
+    if (!title.trim()) return;
+    if (createTarget && !soloProjectNamePattern.test(createTarget)) {
+      toast.error('项目名不合法：3-64 位小写字母、数字、连字符，字母开头');
+      return;
+    }
+    create.mutate();
   };
   const submitIntake = (e: FormEvent) => {
     e.preventDefault();
@@ -124,6 +157,12 @@ export function SoloDevSection() {
           <p className={muted}>一个人当主管：接收需求 → 智能体维护系统 → 沉淀技能 → 反馈学习 → 下次复用</p>
         </div>
         <div className="flex items-center gap-2">
+          <NativeSelect value={project} onChange={(e) => switchProject(e.target.value)} aria-label="项目" className="w-44">
+            <option value="">默认</option>
+            {projectList.map((p) => (
+              <option key={p.name} value={p.name}>{p.name}</option>
+            ))}
+          </NativeSelect>
           <Button size="sm" variant="outline" onClick={refreshAll} disabled={loading}>
             <RefreshCw className={loading ? 'animate-spin' : ''} /> 刷新
           </Button>
@@ -191,9 +230,30 @@ export function SoloDevSection() {
                         <option value="P2">P2</option>
                       </NativeSelect>
                       <Button type="submit" size="sm" disabled={create.isPending || !title.trim()}>
-                        <Plus /> 接单拆解
+                        {createTarget ? '创建项目并接单' : '接单拆解'}
                       </Button>
                     </div>
+                    {newProjectOpen ? (
+                      <div className="space-y-1">
+                        <Input
+                          value={newProjectName}
+                          onChange={(e) => setNewProjectName(e.target.value)}
+                          placeholder="新项目名，如 web-shop"
+                          aria-label="新项目名称"
+                          className="font-mono"
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          项目名：3-64 位小写字母、数字、连字符，字母开头；首条需求提交后自动建档，并把这条需求转入该项目。
+                        </p>
+                        <button type="button" className="text-xs text-muted-foreground underline" onClick={() => { setNewProjectOpen(false); setNewProjectName(''); }}>
+                          取消新建，提交到当前项目
+                        </button>
+                      </div>
+                    ) : (
+                      <button type="button" className="text-xs text-primary" onClick={() => setNewProjectOpen(true)}>
+                        作为新项目提交…
+                      </button>
+                    )}
                   </form>
 
                   <div className={`${panel} divide-y`} aria-label="需求列表">
@@ -238,7 +298,13 @@ export function SoloDevSection() {
               </div>
             </TabsContent>
 
-            <TabsContent value="skills">
+            <TabsContent value="skills" className="space-y-3">
+              <p className={muted}>
+                技能沉淀目标团队：<span className="font-medium">{currentTeam ?? '—'}</span>
+                ，项目技能随 Team CR 落在 teams/&lt;team&gt;/skills/（无 CR 时落共享层）；可用
+                <code className="mx-1 rounded bg-muted px-1 py-0.5 text-xs">GET /api/v1/skills?team={currentTeam}</code>
+                查询团队技能包。
+              </p>
               <div className="grid gap-3 md:grid-cols-2">
                 {skillList.length === 0 ? (
                   <p className={`${panel} p-6 text-center text-muted-foreground`}>交付需求后会自动沉淀团队技能包（SKILL.md）</p>
