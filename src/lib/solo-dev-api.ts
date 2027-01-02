@@ -136,14 +136,17 @@ export interface SoloDurableRun {
   skillPublicationPending?: boolean;
   error?: string;
 }
+export type TaskCenterKind = 'solo_dev' | 'solo_dev_collaboration';
 export interface TaskCenterRun extends SoloDurableRun {
   actor: string;
-  kind: 'solo_dev';
+  kind: TaskCenterKind;
 }
+export interface TaskCenterCapacity {storage:'postgresql'|'oss';globalAdmissionEnforced:boolean;limits:{projectActive:number;globalActive:number;globalRunning:number;actorActive:number};global?:{active:number;running:number};actor?:{active:number};project?:{active:number;running:number};asOf:string}
 export interface TaskCenterFilter {
   project?: string;
   status?: DurableRunStatus;
   actor?: string;
+  kind?: TaskCenterKind;
   limit?: number;
   cursor?: string;
 }
@@ -443,9 +446,9 @@ function validatedRun(raw: unknown, id: string, project: string): SoloDurableRun
 
 const runIDPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 export const taskCenterCursorPattern = /^[A-Za-z0-9_-]+={0,2}$/;
-function validateTaskCenterPage(raw: unknown, filter: TaskCenterFilter): TaskCenterPage {
+export function validateTaskCenterPage(raw: unknown, filter: TaskCenterFilter): TaskCenterPage {
   const page = raw as Partial<TaskCenterPage> | null;
-  if (!page || !Array.isArray(page.runs) || page.runs.length > (filter.limit ?? 50)
+  if ((filter.limit!==undefined&&(!Number.isInteger(filter.limit)||filter.limit<1||filter.limit>100))||(filter.kind!==undefined&&!['solo_dev','solo_dev_collaboration'].includes(filter.kind))||!page || !Array.isArray(page.runs) || page.runs.length > (filter.limit ?? 50)
     || page.scope !== (filter.project === undefined ? 'all' : 'project')
     || (page.storage !== 'postgresql' && page.storage !== 'oss')
     || typeof page.globalAdmissionEnforced !== 'boolean'
@@ -455,7 +458,7 @@ function validateTaskCenterPage(raw: unknown, filter: TaskCenterFilter): TaskCen
   }
   const seen = new Set<string>();
   const runs = page.runs.map(row => {
-    if (!row || row.kind !== 'solo_dev' || typeof row.project !== 'string'
+    if (!row || !['solo_dev','solo_dev_collaboration'].includes(row.kind) || (filter.kind!==undefined&&row.kind!==filter.kind) || typeof row.project !== 'string'||row.kind==='solo_dev_collaboration'&&(!row.project||!/^run-[a-f0-9]{32}$/.test(row.id))
       || (row.project !== '' && !soloProjectNamePattern.test(row.project))
       || typeof row.requirementId !== 'string' || !runIDPattern.test(row.requirementId)
       || typeof row.actor !== 'string' || !row.actor || new TextEncoder().encode(row.actor).length > 256
@@ -468,9 +471,18 @@ function validateTaskCenterPage(raw: unknown, filter: TaskCenterFilter): TaskCen
     const identity = JSON.stringify([run.project, run.id]);
     if (seen.has(identity)) throw new Error('后台任务列表包含重复运行编号');
     seen.add(identity);
-    return { ...run, actor: row.actor, kind: 'solo_dev' as const };
+    return { id:run.id,requirementId:run.requirementId,project:run.project,status:run.status,createdAt:run.createdAt,updatedAt:run.updatedAt,...(run.startedAt?{startedAt:run.startedAt}:{}),...(run.finishedAt?{finishedAt:run.finishedAt}:{}),attempt:run.attempt,maxAttempts:run.maxAttempts,stepsCompleted:run.stepsCompleted,requirementStatus:run.requirementStatus,cancelRequested:run.cancelRequested,actor:row.actor,kind:row.kind,...(run.skillPublicationPending!==undefined?{skillPublicationPending:run.skillPublicationPending}:{}),...(run.error?{error:run.error}:{}) };
   });
-  return { ...page, runs } as TaskCenterPage;
+  return {runs,scope:page.scope!,storage:page.storage!,globalAdmissionEnforced:page.globalAdmissionEnforced,...(page.nextCursor?{nextCursor:page.nextCursor}:{})};
+}
+
+export function validateTaskCenterCapacity(raw:unknown,project?:string):TaskCenterCapacity {
+  const c=raw as Partial<TaskCenterCapacity>|null;
+  const count=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
+  const counts=(v:{active:number;running:number}|undefined)=>!!v&&count(v.active)&&count(v.running)&&v.running<=v.active;
+  if(!c||!['postgresql','oss'].includes(c.storage??'')||typeof c.globalAdmissionEnforced!=='boolean'||!c.limits||![c.limits.projectActive,c.limits.globalActive,c.limits.globalRunning,c.limits.actorActive].every(n=>count(n)&&n>0)||c.limits.globalRunning>c.limits.globalActive||!c.asOf||!Number.isFinite(Date.parse(c.asOf))||
+     (c.storage==='oss'&&(c.globalAdmissionEnforced||c.global!==undefined||c.actor!==undefined))|| (c.globalAdmissionEnforced&&(!counts(c.global)||!c.actor||!count(c.actor.active)||c.actor.active>c.global!.active)) || (c.global!==undefined&&!counts(c.global)) ||(c.actor!==undefined&&!count(c.actor.active)) ||(project!==undefined?!counts(c.project):c.project!==undefined))throw new Error('后台准入容量响应不符合服务端合同，无法确认');
+  return {storage:c.storage!,globalAdmissionEnforced:c.globalAdmissionEnforced,limits:{projectActive:c.limits.projectActive,globalActive:c.limits.globalActive,globalRunning:c.limits.globalRunning,actorActive:c.limits.actorActive},asOf:c.asOf,...(c.global?{global:{active:c.global.active,running:c.global.running}}:{}),...(c.actor?{actor:{active:c.actor.active}}:{}),...(c.project?{project:{active:c.project.active,running:c.project.running}}:{})};
 }
 
 export const soloDevApi = {
@@ -480,10 +492,12 @@ export const soloDevApi = {
     if (filter.project !== undefined) query.set('project', filter.project);
     if (filter.status !== undefined) query.set('status', filter.status);
     if (filter.actor !== undefined) query.set('actor', filter.actor);
+    if (filter.kind !== undefined) query.set('kind', filter.kind);
     query.set('limit', String(filter.limit ?? 50));
     if (filter.cursor !== undefined) query.set('cursor', filter.cursor);
     return validateTaskCenterPage(await soloRequest<unknown>('task-center?' + query.toString(), { signal }), filter);
   },
+  taskCenterCapacity: async (project?:string,signal?:AbortSignal)=>validateTaskCenterCapacity(await soloRequest<unknown>('task-center/capacity'+(project!==undefined?'?'+new URLSearchParams({project}).toString():''),{signal}),project),
   durableRuns: async (id: string, project = '', signal?: AbortSignal) => {
     const response = await soloRequest<{ runs: unknown[] }>(durablePath(id, project), { signal });
     if (!Array.isArray(response?.runs)) throw new Error('后台运行列表响应无法确认');

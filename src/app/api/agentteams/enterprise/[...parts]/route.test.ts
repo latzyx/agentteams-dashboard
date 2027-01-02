@@ -637,3 +637,21 @@ describe('platform MCP governance audit proxy', () => {
     expect(result.headers.has('X-Raw-Token')).toBe(false);
   });
 });
+
+describe('V10 shared task admission and cancellation proxy',()=>{
+ it('forwards only capacity project including default and validates PG/OSS claims',async()=>{
+  const parts=['solo-dev','task-center','capacity'],cookie=sessionCookie();
+  const capacity={storage:'postgresql',globalAdmissionEnforced:true,limits:{projectActive:16,globalActive:32,globalRunning:4,actorActive:8},global:{active:4,running:2},actor:{active:1},project:{active:2,running:1},asOf:orchestrationAt};
+  expect((await GET(req(parts.join('/'),{cookie:sessionCookie('member',2),headers:sameOrigin}),ctx(...parts))).status).toBe(403);expect((await POST(req(parts.join('/'),{method:'POST',cookie,headers:sameOrigin,body:'{}'}),ctx(...parts))).status).toBe(404);expect(upstream).not.toHaveBeenCalled();
+  upstream.mockResolvedValueOnce(Response.json({...capacity,secret:'do-not-forward'}));const good=await GET(req(parts.join('/')+'?project=&actor=forged',{cookie,headers:sameOrigin}),ctx(...parts));expect(good.status).toBe(200);expect(JSON.stringify(await good.json())).not.toContain('do-not-forward');expect(upstream.mock.calls.at(-1)?.[0]).toContain('task-center/capacity?project=');expect(upstream.mock.calls.at(-1)?.[0]).not.toContain('actor');
+  upstream.mockResolvedValueOnce(Response.json({...capacity,storage:'oss'}));expect((await GET(req(parts.join('/')+'?project=',{cookie,headers:sameOrigin}),ctx(...parts))).status).toBe(502);
+ });
+ it('allows exact collaboration cancellation only and rejects body actor override or swapped run receipt',async()=>{
+  const parts=['solo-dev','projects','pytimeparse-pilot','requirements','req-1','collaboration','cancel'],cookie=sessionCookie(),c=makeOrchestrationFixture();const id=c.id;
+  expect((await POST(req(parts.join('/'),{method:'POST',cookie:sessionCookie('member',2),headers:sameOrigin,body:JSON.stringify({runId:id})}),ctx(...parts))).status).toBe(403);
+  expect((await GET(req(parts.join('/'),{cookie,headers:sameOrigin}),ctx(...parts))).status).toBe(404);
+  expect((await POST(req(parts.join('/'),{method:'POST',cookie,headers:sameOrigin,body:JSON.stringify({runId:id,actor:'other'})}),ctx(...parts))).status).toBe(400);expect(upstream).not.toHaveBeenCalled();
+  upstream.mockResolvedValueOnce(Response.json({collaboration:{...c,id:'run-'+'e'.repeat(32)}}));expect((await POST(req(parts.join('/'),{method:'POST',cookie,headers:sameOrigin,body:JSON.stringify({runId:id})}),ctx(...parts))).status).toBe(502);
+  upstream.mockResolvedValueOnce(Response.json({collaboration:c}));expect((await POST(req(parts.join('/'),{method:'POST',cookie,headers:sameOrigin,body:JSON.stringify({runId:id})}),ctx(...parts))).status).toBe(200);
+ });
+});

@@ -73,3 +73,29 @@ it('retains V8 historical operational audit without offering new model training'
  const audit=validateCollaborationAuditExport({schema:'agentteams.solodev.collaboration-audit.v1',project,requirementId:requirement,policy:'historical-v8',collaboration:model,delivery:{state:'approved'},exportedAt:at,trainingPerformed:false},project,requirement);
  expect(audit.policy).toBe('historical-v8');expect(audit.collaboration.messages).toHaveLength(5);expect(audit.trainingPerformed).toBe(false);
 });
+
+import {collaborationApi} from './solo-dev-collaboration-api';
+import {vi} from 'vitest';
+function stoppingRecord(status:'queued'|'running'|'cancelled',pending=false){
+ const c=makeOrchestrationFixture();c.status=status;c.messages=[];c.attempts=[];c.traceEvents=[];c.toolEvidence=undefined;c.reviewVerdict=undefined;c.objective={...c.objective!,accepted:0,rejected:0,failed:0,corrections:0,usedCalls:0,status:status==='cancelled'?'cancelled':'in_progress'};
+ if(status==='cancelled'||pending){c.cancelRequested=true;c.cancelledBy='admin';c.cancelRequestedAt=at;c.cancelledAt=status==='cancelled'?at:undefined;const trace=c.id.slice(4);c.traceEvents=[{id:trace+':cancellation_requested',kind:'cancellation_requested',traceId:trace,at,summary:'Actual cancellation request',outcome:'requested'},...(status==='cancelled'?[{id:trace+':workflow_cancelled',kind:'workflow_cancelled' as const,traceId:trace,at,summary:'Actual cancellation checkpoint',outcome:'cancelled'}]:[])];}
+ return c;
+}
+describe('V10 cancellation proof contract',()=>{
+ it('distinguishes pending active operation from a terminal cancellation',()=>{
+  const pending=validateCollaborationReceipt({collaboration:stoppingRecord('running',true)},project,requirement).collaboration;expect(pending.status).toBe('running');expect(pending.cancelRequested).toBe(true);expect(pending.cancelledAt).toBeUndefined();
+  const terminal=validateCollaborationReceipt({collaboration:stoppingRecord('cancelled')},project,requirement).collaboration;expect(terminal.objective?.status).toBe('cancelled');expect(terminal.traceEvents?.at(-1)?.kind).toBe('workflow_cancelled');
+  expect(()=>validateCollaborationReceipt({collaboration:{...terminal,cancelRequested:false}},project,requirement)).toThrow();expect(()=>validateCollaborationReceipt({collaboration:{...pending,cancelledAt:at}},project,requirement)).toThrow();
+ });
+ it('posts only exact run ID and rejects foreign run cancellation response',async()=>{
+  const c=stoppingRecord('cancelled'),fetchMock=vi.fn().mockResolvedValue(Response.json({collaboration:c}));vi.stubGlobal('fetch',fetchMock);
+  try{await expect(collaborationApi.cancel(project,requirement,c.id)).resolves.toMatchObject({id:c.id,status:'cancelled'});expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({runId:c.id});
+  await expect(collaborationApi.cancel(project,requirement,'run-'+'f'.repeat(32))).rejects.toThrow();}finally{vi.unstubAllGlobals();}
+ });
+});
+it('V10 preserves actual late-arriving earlier request timestamps during concurrent cancellation and does not invent reviewer handoff',()=>{
+ const c=makeOrchestrationFixture();c.status='cancelled';c.cancelRequested=true;c.cancelledBy='admin';c.cancelRequestedAt='2027-01-02T00:00:02Z';c.cancelledAt='2027-01-02T00:00:04Z';c.updatedAt=c.cancelledAt;
+ c.messages=c.messages.slice(0,3);c.attempts=c.attempts!.slice(0,4);c.reviewVerdict=undefined;c.objective={...c.objective!,accepted:3,usedCalls:4,status:'cancelled'};
+ const last=c.attempts[3].message!.traceId,cancelTrace='c'.repeat(32);c.traceEvents=c.traceEvents!.filter(e=>!e.turn||e.turn<=3);const insert=c.traceEvents.findIndex(e=>e.kind==='model_request_attempted'&&e.traceId===last);c.traceEvents.splice(insert,0,{id:cancelTrace+':cancellation_requested',kind:'cancellation_requested',traceId:cancelTrace,parentTraceId:last,at:c.cancelRequestedAt,summary:'Cancellation persisted during live call',outcome:'requested'});c.traceEvents.push({id:last+':workflow_cancelled',kind:'workflow_cancelled',traceId:last,at:c.cancelledAt,summary:'Safe checkpoint stopped',outcome:'cancelled'});
+ const val=validateCollaborationReceipt({collaboration:c},project,requirement).collaboration;expect(val.status).toBe('cancelled');expect(val.messages).toHaveLength(3);expect(val.reviewVerdict).toBeUndefined();expect(val.objective?.skippedTurns).toBeUndefined();expect(val.traceEvents?.find(e=>e.kind==='cancellation_requested')).toBeTruthy();
+});

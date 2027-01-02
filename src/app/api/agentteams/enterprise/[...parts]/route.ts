@@ -3,6 +3,7 @@ import { getSessionFromRequest } from '@/lib/dashboard-session';
 import { controllerApiUrl, enterpriseUrl, sameSite, statefulWorkspace } from '@/lib/enterprise-server';
 import { getAuthToken } from '../../proxy-helper';
 import { validateMcpAuditPage, utcDay, type McpAuditFilter } from '@/lib/mcp-governance-api';
+import { validateTaskCenterPage,validateTaskCenterCapacity,type TaskCenterFilter } from '@/lib/solo-dev-api';
 import { validateCollaborationView,validateCollaborationReceipt,validateTrainingExport,validateCollaborationAuditExport } from '@/lib/solo-dev-collaboration-api';
 
 // Fixed API surface, no request-supplied backend, token, cookies or redirect.
@@ -23,7 +24,7 @@ const soloBase = 'solo-dev\/(projects\/' + soloProject + '\/)?';
 const soloRuns = soloBase + 'requirements/' + taskID + '/runs';
 const submitSoloRun = new RegExp('^' + soloRuns + '$');
 const collaborationPath='solo-dev/projects/('+soloProject+')/requirements/('+taskID+')/';
-const collaborationAction=new RegExp('^'+collaborationPath+'(collaboration|collaborations|collaboration/training-export|collaboration/learning-draft|collaboration/rating|collaboration/audit-export)$');
+const collaborationAction=new RegExp('^'+collaborationPath+'(collaboration|collaborations|collaboration/training-export|collaboration/learning-draft|collaboration/rating|collaboration/audit-export|collaboration/cancel)$');
 const operations: Record<string, RegExp> = {
   GET: new RegExp(
     '^(me|organization|resources|sessions|autoscale|endpoints|cloud|cloud\/vpcs\/[a-zA-Z0-9_-]+\/connectivity|remote-agents|images|mcp|mcp/audit|mcp\/[a-z0-9-]+\/tools|im\/options|im\/channels|im\/channels\/' +
@@ -47,7 +48,7 @@ const operations: Record<string, RegExp> = {
       '\/git\/(status|diff)|solo-dev\/config|solo-dev\/projects|' + soloBase +
       '(overview|requirements|skills|learning|workspace|binding|refine(\/' + taskID + ')?)|solo-dev\/(projects\/' + soloProject + '\/)?requirements\/' +
       taskID +
-      '|' + collaborationPath + '(collaboration|collaboration/audit-export)|solo-dev/task-center|' + soloRuns + '(/' + taskID + ')?' +
+      '|' + collaborationPath + '(collaboration|collaboration/audit-export)|solo-dev/task-center(/capacity)?|' + soloRuns + '(/' + taskID + ')?' +
       '|sync-sources|sync-sources\/' +
       syncSourceID +
       '|sync-sources\/' +
@@ -63,7 +64,7 @@ const operations: Record<string, RegExp> = {
       soloProject +
       '\/)?requirements\/' +
       taskID +
-      '/(step|run|feedback|review)|solo-dev\\/projects\\/' + soloProject + '\\/requirements\\/' + taskID + '/(verify-local|deliver-local)|' + collaborationPath + '(collaborations|collaboration/training-export|collaboration/learning-draft|collaboration/rating)|' + soloRuns + '(/' + taskID + '/cancel)?)$',
+      '/(step|run|feedback|review)|solo-dev\\/projects\\/' + soloProject + '\\/requirements\\/' + taskID + '/(verify-local|deliver-local)|' + collaborationPath + '(collaborations|collaboration/training-export|collaboration/learning-draft|collaboration/rating|collaboration/cancel)|' + soloRuns + '(/' + taskID + '/cancel)?)$',
   ),
   DELETE: new RegExp(
     '^(sessions\/[a-f0-9]{32}|cloud\/vpcs\/[a-zA-Z0-9_-]+|remote-agents\/[a-z0-9-]+|images\/[a-z0-9-]+|im\/channels\/' +
@@ -133,7 +134,8 @@ function allowedQuery(request: NextRequest, path: string): URLSearchParams {
   let keys: string[] = [];
   if (request.method === 'GET') {
     if (path === 'mcp/audit') keys = ['day', 'server', 'worker', 'actor', 'action', 'status', 'traceId', 'limit', 'cursor'];
-    if (path === 'solo-dev/task-center') keys = ['project', 'status', 'actor', 'limit', 'cursor'];
+    if (path === 'solo-dev/task-center') keys = ['project', 'status', 'actor', 'kind', 'limit', 'cursor'];
+    if(path==='solo-dev/task-center/capacity')keys=['project'];
     if (path === 'quotas/status') keys = ['subject', 'team'];
     if (path === 'usage') keys = ['subject', 'dimension', 'window', 'from', 'to', 'groupBy'];
     if (/^tasks\/[^/]+\/git\/status$/.test(path)) keys = ['team'];
@@ -145,7 +147,7 @@ function allowedQuery(request: NextRequest, path: string): URLSearchParams {
   for (const key of keys) {
     const value = request.nextUrl.searchParams.get(key);
     // An explicit empty project selects the default SoloDev workspace.
-    if (value || (path === 'solo-dev/task-center' && key === 'project' && value !== null)) query.set(key, value);
+    if (value || (path.startsWith('solo-dev/task-center') && key === 'project' && value !== null)) query.set(key, value);
   }
   return query;
 }
@@ -188,6 +190,8 @@ async function forward(
   const headers = { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' };
   try {
     const body = method === 'POST' || method === 'PUT' ? await readBoundedBody(request, limit) : undefined;
+    let expectedCancelRun:string|undefined;
+    if(method==='POST'&&collaborationAction.exec(path)?.[3]==='collaboration/cancel'){try{const parsed=JSON.parse(new TextDecoder().decode(body));if(!parsed||Object.keys(parsed).length!==1||typeof parsed.runId!=='string'||!/^run-[a-f0-9]{32}$/.test(parsed.runId))return Response.json({error:'必须指定同一运行编号'},{status:400,headers});expectedCancelRun=parsed.runId;}catch{return Response.json({error:'取消请求无效'},{status:400,headers});}}
     const query = allowedQuery(request, path).toString().replace(/\+/g, '%20');
     const upstreamHeaders: Record<string, string> = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token };
     if (method === 'POST' && (submitSoloRun.test(path)||collaborationAction.exec(path)?.[3]==='collaborations')) {
@@ -214,9 +218,17 @@ async function forward(
       if(!upstream.ok)return Response.json({error:'协作控制面请求失败 (HTTP '+upstream.status+')'},{status:upstream.status,headers});
       try{
         const raw=await upstream.json();
-        const safe=operation==='collaboration'?validateCollaborationView(raw,project,requirement):operation==='collaboration/audit-export'?validateCollaborationAuditExport(raw,project,requirement):operation==='collaborations'||operation==='collaboration/learning-draft'||operation==='collaboration/rating'?validateCollaborationReceipt(raw,project,requirement):validateTrainingExport(raw);
+        const safe=operation==='collaboration'?validateCollaborationView(raw,project,requirement):operation==='collaboration/audit-export'?validateCollaborationAuditExport(raw,project,requirement):operation==='collaborations'||operation==='collaboration/learning-draft'||operation==='collaboration/rating'||operation==='collaboration/cancel'?validateCollaborationReceipt(raw,project,requirement):validateTrainingExport(raw);
+        if(expectedCancelRun&&(!('collaboration' in safe)||safe.collaboration?.id!==expectedCancelRun))throw new Error('取消回执编号不一致');
         return Response.json(safe,{status:upstream.status,headers});
       }catch{return Response.json({error:'Controller 协作证据响应无法确认'},{status:502,headers});}
+    }
+    if(method==='GET'&&(path==='solo-dev/task-center'||path==='solo-dev/task-center/capacity')){
+      if(!upstream.ok)return Response.json({error:'后台任务查询失败 (HTTP '+upstream.status+')'},{status:upstream.status,headers});
+      try{const params=new URLSearchParams(query),project=params.has('project')?params.get('project')!:undefined,raw=await upstream.json();
+        const safe=path.endsWith('/capacity')?validateTaskCenterCapacity(raw,project):validateTaskCenterPage(raw,{project,kind:(params.get('kind')||undefined) as TaskCenterFilter['kind'],status:(params.get('status')||undefined) as TaskCenterFilter['status'],actor:params.get('actor')||undefined,limit:Number(params.get('limit')||50),cursor:params.get('cursor')||undefined});
+        return Response.json(safe,{status:upstream.status,headers});
+      }catch{return Response.json({error:'Controller 后台任务响应无法确认'},{status:502,headers});}
     }
     if (method === 'GET' && path === 'mcp/audit') {
       // Never forward arbitrary audit payload fields, upstream error bodies,

@@ -6,14 +6,17 @@ import {Dialog,DialogContent,DialogTitle,DialogDescription,DialogFooter} from '@
 import {CopyButton} from '@/components/dashboard/copy-button';
 import type {CollaborationRecord,PublicRoleInput,TraceEvent} from '@/lib/solo-dev-collaboration-api';
 import {formatTime} from './solo-dev-ui';
-const titles:Record<TraceEvent['kind'],string>={tool_reserved:'预约独立测试工具',tool_observed:'取得独立测试事实',tool_failed:'独立测试工具失败',role_reserved:'登记角色执行',model_request_attempted:'尝试发出模型调用',model_response_received:'收到模型 HTTP 响应',role_validated:'Controller 确定性核验',retry_scheduled:'安排有限纠正',action_completed:'完成受控只读操作',role_skipped:'条件跳过角色',workflow_escalated:'停止并转人工',workflow_completed:'Agent Loop 规则完成',attempt_unknown:'调用状态未确认'};
+const titles:Record<TraceEvent['kind'],string>={tool_reserved:'预约独立测试工具',tool_observed:'取得独立测试事实',tool_failed:'独立测试工具失败',role_reserved:'登记角色执行',model_request_attempted:'尝试发出模型调用',model_response_received:'收到模型 HTTP 响应',role_validated:'Controller 确定性核验',retry_scheduled:'安排有限纠正',action_completed:'完成受控只读操作',role_skipped:'条件跳过角色',workflow_escalated:'停止并转人工',workflow_completed:'Agent Loop 规则完成',attempt_unknown:'调用状态未确认',cancellation_requested:'收到取消请求',workflow_cancelled:'安全确认取消',tool_unknown:'工具调用状态未知',tool_result_omitted_capacity:'工具结果超出持久化上限',role_result_omitted_capacity:'角色结果超出持久化上限'};
 const roles={tool:'固定验收工具',planner:'规划',developer:'开发',reviewer:'复核',tester:'测试建议'};
-const outcomes:Record<string,string>={reserved:'已登记',observed:'已测量',failed:'失败',attempted:'已尝试',received:'已响应',accepted:'符合规则',rejected:'需纠正',retry:'有限纠正',completed:'已完成',skipped:'条件跳过',needs_human:'需人工',unknown:'未确认'};
+const outcomes:Record<string,string>={reserved:'已登记',observed:'已测量',failed:'失败',attempted:'已尝试',received:'已响应',accepted:'符合规则',rejected:'需纠正',retry:'有限纠正',completed:'已完成',skipped:'条件跳过',needs_human:'需人工',unknown:'未确认',requested:'已请求',cancelled:'已取消'};
 export function PublicInput({input}:{input:PublicRoleInput}){return <dl className="space-y-1.5 rounded border p-2"><div><dt className="text-muted-foreground">公开角色任务</dt><dd className="break-words font-medium">{input.roleTask}</dd></div>{[['工具证据 SHA-256',input.toolDigest],['上一通过角色 Trace',input.previousAcceptedTraceId],['纠正参考 Trace',input.correctionTraceId]].map(([label,value])=>value&&<div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="flex items-start gap-1"><code className="min-w-0 flex-1 break-all">{value}</code><CopyButton text={value} label={'复制'+label}/></dd></div>)}{!!input.correctionFields?.length&&<div><dt className="text-muted-foreground">本次需纠正字段</dt><dd className="break-words">{input.correctionFields.join('、')}</dd></div>}</dl>;}
 function Digest({label,value}:{label:string;value?:string}){return value?<div><dt className="text-muted-foreground">{label}</dt><dd className="flex items-start gap-1"><code className="min-w-0 flex-1 break-all">{value}</code><CopyButton text={value} label={'复制'+label}/></dd></div>:null;}
 export function AgentLoopTrace({record,onRole}:{record:CollaborationRecord;onRole:(_turn:number)=>void}) {
   const [selected,setSelected]=useState<string|null>(null);
-  const events=record.traceEvents??[],event=events.find(e=>e.id===selected);
+  // A cancellation intent may commit while an earlier actual call is in flight.
+  // The later checkpoint appends that call's original timestamps; display actual
+  // event time order without changing persisted audit order.
+  const events=(record.traceEvents??[]).slice().sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)),event=events.find(e=>e.id===selected);
   const attempt=event?.turn!==undefined&&event.attempt!==undefined?record.attempts?.find(a=>a.turn===event.turn&&a.attempt===event.attempt):undefined;
   const message=attempt?.message;
   return <section aria-label="Controller 实际调用链" className="space-y-2 rounded border p-3"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Controller 调用链 · 实际事件</h4><Badge variant="outline">{events.length} 条已记录事件</Badge></div><p className="text-muted-foreground">按服务端真实登记、请求尝试、响应、核验、纠正和结束事件显示。登记或请求尝试不等于取得有效模型回复。点击事件查看来源、公开任务输入、实际输出与 Trace。</p>

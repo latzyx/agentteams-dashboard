@@ -55,3 +55,20 @@ describe('enterprise task-center API', () => {
     }
   });
 });
+
+import {validateTaskCenterCapacity,validateTaskCenterPage} from './solo-dev-api';
+const capacity={storage:'postgresql',globalAdmissionEnforced:true,limits:{projectActive:16,globalActive:32,globalRunning:4,actorActive:8},global:{active:7,running:4},actor:{active:2},project:{active:5,running:3},asOf:'2027-01-02T00:00:00Z'};
+describe('V10 shared admission contract',()=>{
+ it('validates actual scoped PostgreSQL snapshot and strips unknown fields',()=>{
+  const val=validateTaskCenterCapacity({...capacity,secret:'hidden',global:{...capacity.global,token:'secret'}},'');expect(val.global).toEqual({active:7,running:4});expect(JSON.stringify(val)).not.toContain('secret');expect(val.project).toEqual({active:5,running:3});
+  expect(()=>validateTaskCenterCapacity({...capacity,global:{active:1,running:2}},'')).toThrow();expect(()=>validateTaskCenterCapacity({...capacity,project:undefined},'')).toThrow();
+ });
+ it('never fabricates global capacity for OSS and preserves explicit default-project query',async()=>{
+  const oss={...capacity,storage:'oss',globalAdmissionEnforced:false,global:undefined,actor:undefined};const fetchMock=vi.fn().mockResolvedValue(Response.json(oss));vi.stubGlobal('fetch',fetchMock);
+  const result=await soloDevApi.taskCenterCapacity('');expect(result.global).toBeUndefined();expect(result.actor).toBeUndefined();expect(fetchMock.mock.calls[0][0]).toContain('/solo-dev/task-center/capacity/?project=');expect(()=>validateTaskCenterCapacity({...oss,global:{active:1,running:0}},'')).toThrow();
+ });
+ it('filters and validates actual Agent Loop task kinds without coercing to embedded jobs',async()=>{
+  const c={...run,id:'run-'+'f'.repeat(32),project:'web',actor:'admin',kind:'solo_dev_collaboration',attempt:2,maxAttempts:15,stepsCompleted:1};const page={runs:[c],scope:'project',storage:'postgresql',globalAdmissionEnforced:true};const fetchMock=vi.fn().mockResolvedValue(Response.json(page));vi.stubGlobal('fetch',fetchMock);
+  const result=await soloDevApi.taskCenter({project:'web',kind:'solo_dev_collaboration'});expect(result.runs[0].kind).toBe('solo_dev_collaboration');expect(fetchMock.mock.calls[0][0]).toContain('kind=solo_dev_collaboration');expect(()=>validateTaskCenterPage(page,{project:'web',kind:'solo_dev'})).toThrow();expect(()=>validateTaskCenterPage({...page,runs:[{...c,kind:'invented'}]},{project:'web'})).toThrow();
+ });
+});

@@ -15,9 +15,11 @@ import { hashForSection, resolveHash } from '@/lib/nav-hash';
 import { ApiError } from '@/lib/api-error';
 import {
   durableRunLabels, isDurableRunActive, soloDevApi, soloDevError, soloProjectNamePattern, statusLabels,
-  type DurableRunStatus, type TaskCenterFilter, type TaskCenterRun,
+  type DurableRunStatus, type TaskCenterFilter, type TaskCenterRun, type TaskCenterKind,
 } from '@/lib/solo-dev-api';
 import { formatTime } from '../solo-dev/solo-dev-ui';
+import {TaskCenterCapacity} from './task-center-capacity';
+import {CollaborationTaskDetail} from './collaboration-task-detail';
 
 const section = 'durable-task-center';
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -25,11 +27,11 @@ const terminalAuthError = (err: unknown) => err instanceof ApiError && [401, 403
 const accessDenied = (err: unknown) => err instanceof ApiError && [401, 403].includes(err.status);
 const knownRejection = (err: unknown) => err instanceof ApiError && [400, 401, 403, 404, 405, 409, 413, 422].includes(err.status);
 const selectClass = 'h-9 min-w-0 rounded-md border border-input bg-background px-2 text-sm';
-type RunSelection = { project: string; requirement: string; run: string; actor?: string };
-type FilterDraft = { project: string; status: string; actor: string };
-const initialFilter: FilterDraft = { project: '*', status: '', actor: '' };
+type RunSelection = { project: string; requirement: string; run: string; actor?: string;kind:TaskCenterKind };
+type FilterDraft = { project: string; status: string; actor: string;kind:''|TaskCenterKind };
+const initialFilter: FilterDraft = { project: '*', status: '', actor: '',kind:'' };
 const scopeKey = (identity: string) => ['solo-dev-task-center', identity] as const;
-const selectionKey = (s: RunSelection) => JSON.stringify([s.project, s.requirement, s.run]);
+const selectionKey = (s: RunSelection) => JSON.stringify([s.project, s.requirement, s.run,s.kind]);
 
 function readSelection(): RunSelection | null {
   if (typeof window === 'undefined') return null;
@@ -38,15 +40,16 @@ function readSelection(): RunSelection | null {
   const project = route.params?.get('project');
   const requirement = route.params?.get('requirement') ?? '';
   const run = route.params?.get('run') ?? '';
+  const kind=route.params?.get('kind')??'solo_dev';
   if (project === null || project === undefined || (project !== '' && !soloProjectNamePattern.test(project))
-      || !idPattern.test(requirement) || !idPattern.test(run)) return null;
-  return { project, requirement, run };
+      || !idPattern.test(requirement) || !idPattern.test(run)||!['solo_dev','solo_dev_collaboration'].includes(kind)||(kind==='solo_dev_collaboration'&&!project)) return null;
+  return { project, requirement, run,kind:kind as TaskCenterKind };
 }
 
 function writeSelection(selection: RunSelection | null) {
   if (typeof window === 'undefined') return;
   if (window.location.hash && resolveHash(window.location.hash.replace(/^#/, ''), id => id === section)?.section !== section) return;
-  const query = selection ? '?' + new URLSearchParams({ project: selection.project, requirement: selection.requirement, run: selection.run }) : '';
+  const query = selection ? '?' + new URLSearchParams({ project: selection.project, requirement: selection.requirement, run: selection.run,...(selection.kind==='solo_dev_collaboration'?{kind:selection.kind}:{}) }) : '';
   const hash = '#' + hashForSection(section) + query;
   if (window.location.hash !== hash) window.history.replaceState(window.history.state, '', hash);
 }
@@ -239,19 +242,20 @@ function AuthorizedTaskCenter({ identity }: { identity: string }) {
     if (new TextEncoder().encode(actor).length > 256) { setFilterError('发起人筛选最多 256 字节。'); return; }
     setFilterError('');
     const next: TaskCenterFilter = { limit: 50, ...(draft.project === '*' ? {} : { project: draft.project }),
-      ...(draft.status ? { status: draft.status as DurableRunStatus } : {}), ...(actor ? { actor } : {}) };
+      ...(draft.status ? { status: draft.status as DurableRunStatus } : {}), ...(actor ? { actor } : {}),...(draft.kind?{kind:draft.kind}:{}) };
     setApplied(next);
     setCursorStack([undefined]);
   };
   const reset = () => { setDraft(initialFilter); setApplied({ limit: 50 }); setCursorStack([undefined]); setFilterError(''); };
   const open = (row: TaskCenterRun) => {
-    const next = { project: row.project, requirement: row.requirementId, run: row.id, actor: row.actor };
+    const next = { project: row.project, requirement: row.requirementId, run: row.id, actor: row.actor,kind:row.kind };
     setSelection(next); writeSelection(next);
   };
   const close = () => { setSelection(null); writeSelection(null); };
   return (
     <div className="min-w-0 space-y-4">
-      <SectionHeader title="后台任务中心" description="一人团队持久化运行的集中查询；原任务看板、编码执行和工单仍为独立入口。此处不代表真实外部 CLI/Git 或生产发布。" onRefresh={() => { void list.refetch(); }} isRefreshing={list.isFetching} />
+      <SectionHeader title="后台任务中心" description="统一查看一人团队嵌入运行与 Agent Loop 后台任务，项目/发起人/类型精确筛选；原工作台和交付入口保留。" onRefresh={() => { void list.refetch(); }} isRefreshing={list.isFetching} />
+      <TaskCenterCapacity key={JSON.stringify([identity,applied.project])} identity={identity} project={applied.project}/>
       {page && <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 p-3 text-xs">
         <Badge variant="outline">{page.scope === 'all' ? '全部项目' : (applied.project || '默认项目')}</Badge>
         <Badge variant="outline">{page.storage === 'postgresql' ? 'PostgreSQL 持久化' : 'OSS 文档持久化'}</Badge>
@@ -259,7 +263,7 @@ function AuthorizedTaskCenter({ identity }: { identity: string }) {
         {!fresh && <span className="text-status-waiting">当前记录正在核对或未刷新</span>}
         <span className="ml-auto text-muted-foreground">本页 {page.runs.length} 条 · 非全局统计</span>
       </div>}
-      <form onSubmit={apply} aria-label="后台任务筛选" className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto]">
+      <form onSubmit={apply} aria-label="后台任务筛选" className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,.9fr)_minmax(0,1.2fr)_auto]">
         <label className="grid min-w-0 gap-1 text-xs text-muted-foreground">项目
           <select className={selectClass} value={draft.project} onChange={e => setDraft(d => ({ ...d, project: e.target.value }))}>
             <option value="*">全部项目</option><option value="">默认项目</option>
@@ -270,6 +274,9 @@ function AuthorizedTaskCenter({ identity }: { identity: string }) {
           <select className={selectClass} value={draft.status} onChange={e => setDraft(d => ({ ...d, status: e.target.value }))}>
             <option value="">全部状态</option>{Object.entries(durableRunLabels).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
           </select>
+        </label>
+        <label className="grid min-w-0 gap-1 text-xs text-muted-foreground">任务类型
+          <select className={selectClass} value={draft.kind} onChange={e=>setDraft(d=>({...d,kind:e.target.value as FilterDraft['kind']}))}><option value="">全部类型</option><option value="solo_dev">嵌入运行</option><option value="solo_dev_collaboration">Agent Loop</option></select>
         </label>
         <label className="grid min-w-0 gap-1 text-xs text-muted-foreground">发起人（精确）
           <Input className="h-9" value={draft.actor} onChange={e => setDraft(d => ({ ...d, actor: e.target.value }))} placeholder="服务端记录的发起人" />
@@ -286,18 +293,18 @@ function AuthorizedTaskCenter({ identity }: { identity: string }) {
         <div role="region" aria-label="后台运行列表（可横向滚动）" tabIndex={0} className="max-w-full overflow-x-auto rounded-lg border outline-offset-2">
           <Table className="min-w-[720px] table-fixed text-xs">
             <TableHeader><TableRow className="bg-muted/40">
-              <TableHead className="w-[17%]">运行 / 工单编号</TableHead><TableHead className="w-[14%]">项目</TableHead>
+              <TableHead className="w-[20%]">任务类型 / 运行编号</TableHead><TableHead className="w-[14%]">项目 / 工单</TableHead>
               <TableHead className="w-[14%]">发起人</TableHead><TableHead className="w-[15%] text-center">状态</TableHead>
               <TableHead className="w-[10%] text-center">尝试 / 步数</TableHead><TableHead className="w-[20%]">提交 / 更新</TableHead>
               <TableHead className="w-[10%] text-center">操作</TableHead>
             </TableRow></TableHeader>
             <TableBody>{page.runs.map(row => (
               <TableRow key={JSON.stringify([row.project,row.id])} className="align-middle">
-                <TableCell className="space-y-0.5 py-2"><code className="block truncate" title={row.id}>{row.id}</code><span className="block truncate text-muted-foreground" title={row.requirementId}>{row.requirementId}</span></TableCell>
-                <TableCell className="truncate" title={row.project || '默认项目'}>{row.project || '默认项目'}</TableCell>
+                <TableCell className="space-y-0.5 py-2"><Badge variant="secondary">{row.kind==='solo_dev_collaboration'?'Agent Loop':'嵌入运行'}</Badge><code className="block truncate" title={row.id}>{row.id}</code></TableCell>
+                <TableCell className="space-y-0.5"><span className="block truncate" title={row.project || '默认项目'}>{row.project || '默认项目'}</span><span className="block truncate text-muted-foreground" title={row.requirementId}>{row.requirementId}</span></TableCell>
                 <TableCell className="truncate" title={row.actor}>{row.actor}</TableCell>
-                <TableCell className="text-center"><Status status={row.status} />{row.skillPublicationPending && <span className="mt-0.5 block text-[11px] text-status-waiting">技能草稿</span>}</TableCell>
-                <TableCell className="text-center">{row.attempt}/{row.maxAttempts} · {row.stepsCompleted} 步</TableCell>
+                <TableCell className="text-center"><Status status={row.status} />{row.cancelRequested&&isDurableRunActive(row)&&<span className="mt-0.5 block text-[11px] text-status-waiting">取消待确认</span>}{row.skillPublicationPending && <span className="mt-0.5 block text-[11px] text-status-waiting">技能草稿</span>}</TableCell>
+                <TableCell className="text-center">{row.attempt}/{row.maxAttempts} · {row.stepsCompleted} {row.kind==='solo_dev_collaboration'?'角色':'步'}</TableCell>
                 <TableCell className="space-y-0.5"><span className="block whitespace-nowrap">{formatTime(row.createdAt)}</span><span className="block whitespace-nowrap text-muted-foreground">{formatTime(row.updatedAt)}</span></TableCell>
                 <TableCell className="text-center"><Button size="sm" variant="ghost" disabled={!fresh} onClick={() => open(row)} aria-label={'查看运行 ' + row.id}>详情</Button></TableCell>
               </TableRow>
@@ -312,7 +319,7 @@ function AuthorizedTaskCenter({ identity }: { identity: string }) {
           <Button size="sm" variant="outline" disabled={!fresh || !page.nextCursor || page.nextCursor === cursor} onClick={() => { if (page.nextCursor) setCursorStack(s => [...s, page.nextCursor]); }}>下一页 <ArrowRight className="size-3" /></Button>
         </div>
       </div>}
-      {selection && <Detail key={selectionKey(selection)} identity={identity} selection={selection} close={close} />}
+      {selection&&(selection.kind==='solo_dev_collaboration'?<CollaborationTaskDetail key={selectionKey(selection)} identity={identity} selection={selection} close={close}/>:<Detail key={selectionKey(selection)} identity={identity} selection={selection} close={close}/>)}
     </div>
   );
 }

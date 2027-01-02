@@ -5,7 +5,7 @@ import type { SoloDeliveryEvidence } from './solo-dev-api';
 
 export const roleOrder = ['planner','developer','reviewer','developer','tester'] as const;
 export type CollaborationRole = typeof roleOrder[number];
-export type CollaborationStatus = 'queued'|'running'|'succeeded'|'failed'|'needs_review';
+export type CollaborationStatus = 'queued'|'running'|'succeeded'|'failed'|'needs_review'|'cancelled';
 export type StructuredRoleDecision={action:'inspect_reference_patch'|'escalate';plan:string;risk:string}|{action:'inspect_reference_patch'|'escalate';explanation:string}|{verdict:'approve'|'changes'|'unknown';humanGate:boolean;precisionClaimFalse:boolean;issue:string}|{action:'explain_only'|'escalate';acknowledgedReview:'approve'|'changes'|'unknown';response:string}|{baselineDefectReproduced:boolean;candidateTestsPassed:boolean;upstreamRegressionPassed:boolean;concern:string};
 export interface CollaborationMessage {
   role:CollaborationRole;turn:number;model:string;providerModel:string;traceId:string;replyTo?:string;
@@ -14,18 +14,18 @@ export interface CollaborationMessage {
 export interface ReferencePatch {path:string;source:"engineering_reference_candidate";text:string;sha256:string;additions:number;deletions:number}
 export interface ToolEvidence {traceId:string;startedAt:string;finishedAt:string;git:NonNullable<SoloDeliveryEvidence['git']>;verification:NonNullable<SoloDeliveryEvidence['verification']>;digest:string;patch?:ReferencePatch}
 export interface AttemptIssue {field:string;code:'missing'|'type'|'mismatch'|'unknown'|'invalid_json'|'duplicate'|'length';expected?:string;observed?:string}
-export const traceEventKinds=['tool_reserved','tool_observed','tool_failed','role_reserved','model_request_attempted','model_response_received','role_validated','retry_scheduled','action_completed','role_skipped','workflow_escalated','workflow_completed','attempt_unknown'] as const;
+export const traceEventKinds=['tool_reserved','tool_observed','tool_failed','role_reserved','model_request_attempted','model_response_received','role_validated','retry_scheduled','action_completed','role_skipped','workflow_escalated','workflow_completed','attempt_unknown','cancellation_requested','workflow_cancelled','tool_unknown','tool_result_omitted_capacity','role_result_omitted_capacity'] as const;
 export interface PublicRoleInput {roleTask:string;toolDigest:string;previousAcceptedTraceId?:string;correctionTraceId?:string;correctionFields?:string[]}
 export interface TraceEvent {id:string;kind:typeof traceEventKinds[number];traceId:string;parentTraceId?:string;turn?:number;attempt?:number;role?:CollaborationRole|'tool';model?:string;at:string;summary:string;outcome?:string;artifactSha256?:string;promptSha256?:string;durationMs?:number;promptTokens?:number;completionTokens?:number;httpStatus?:number;publicInput?:PublicRoleInput}
 export interface RoleAttempt {turn:number;attempt:number;role:CollaborationRole;status:'accepted'|'rejected'|'failed';startedAt:string;finishedAt:string;reason?:string;issues?:AttemptIssue[];traceId?:string;model?:string;parentTraceId?:string;requestAttempted?:boolean;responseReceived?:boolean;durationMs?:number;httpStatus?:number;promptSha256?:string;publicInput?:PublicRoleInput;message?:CollaborationMessage;actionReceipt?:{kind:'inspect_reference_patch'|'explain_only';status:'completed';traceId:string;artifactSha256:string}}
-export interface OrchestrationObjective {accepted:number;rejected:number;failed:number;corrections:number;maxAttemptsPerRole:3;maxCalls:15;usedCalls:number;deadlineAt:string;skippedTurns?:{turn:4;reason:'review_approve_no_rework'}[];status:'in_progress'|'passed'|'needs_human'}
+export interface OrchestrationObjective {accepted:number;rejected:number;failed:number;corrections:number;maxAttemptsPerRole:3;maxCalls:15;usedCalls:number;deadlineAt:string;skippedTurns?:{turn:4;reason:'review_approve_no_rework'}[];status:'in_progress'|'passed'|'needs_human'|'cancelled'}
 export type HumanRating='positive'|'negative'|'neutral';
 export interface FactualCheck {key:string;turn:number;expected:string;observed?:string;status:'pass'|'missing'|'contradictory'}
 export interface FactualRubric {policyVersion:'pytimeparse-factual-v1';checks:FactualCheck[];passed:number;penalties:number;score:number;qualityStatus:'requires_human_review'|'factual_fields_match'}
 export interface CollaborationRecord {
   id:string;project:string;requirementId:string;status:CollaborationStatus;
   actor:string;model:string;operatorArtifactSha256?:string;reviewerModel?:string;reviewerOperatorArtifactSha256?:string;source:'configured_loopback_model';
-  createdAt:string;updatedAt:string;messages:CollaborationMessage[];
+  createdAt:string;updatedAt:string;messages:CollaborationMessage[];cancelRequested?:boolean;cancelledBy?:string;cancelRequestedAt?:string;cancelledAt?:string;
   failure?:{turn:number;role:CollaborationRole;code:string};error?:string;reviewVerdict?:'approve'|'changes_requested'|'undetermined';trainingExportedAt?:string;
   reward?:{score:number;positive:number;penalties:number;basis:'bounded_role_response_count'};
   factualRubric?:FactualRubric;
@@ -46,7 +46,7 @@ const id=/^run-[a-f0-9]{32}$/;
 const code=/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/;
 const projectPattern=/^[a-z][a-z0-9-]{2,63}$/;
 const reqPattern=/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-const knownStatuses=['queued','running','succeeded','failed','needs_review'];
+const knownStatuses=['queued','running','succeeded','failed','needs_review','cancelled'];
 const bounded=(s:unknown,max:number):s is string=>typeof s==='string'&&s.length>0&&s.length<=max;
 const timestamp=(s:unknown):s is string=>bounded(s,64)&&Number.isFinite(Date.parse(s))&&Date.parse(s)>=Date.UTC(2000,0);
 const plain=(s:unknown,max:number):s is string=>bounded(s,max)&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(s);
@@ -78,12 +78,12 @@ function projectPublicInput(raw:unknown):PublicRoleInput {
 function projectTraceEvents(raw:unknown,r:Partial<CollaborationRecord>):TraceEvent[]|undefined {
   if(raw===undefined)return undefined;
   if(!Array.isArray(raw)||raw.length>128)bad();
-  const ids=new Set<string>(),traces=new Set<string>();let previous=r.createdAt!;
+  const ids=new Set<string>(),traces=new Set<string>();
   return raw.map((e:TraceEvent)=>{
-    if(!e||e.id!==e.traceId+':'+e.kind||ids.has(e.id)||!traceEventKinds.includes(e.kind)||!trace.test(e.traceId)||(e.parentTraceId!==undefined&&(!trace.test(e.parentTraceId)||!traces.has(e.parentTraceId)))||!timestamp(e.at)||Date.parse(e.at)<Date.parse(previous)||!plain(e.summary,300)||
+    if(!e||e.id!==e.traceId+':'+e.kind||ids.has(e.id)||!traceEventKinds.includes(e.kind)||!trace.test(e.traceId)||(e.parentTraceId!==undefined&&(!trace.test(e.parentTraceId)||!traces.has(e.parentTraceId)))||!timestamp(e.at)||Date.parse(e.at)<Date.parse(r.createdAt!)||!plain(e.summary,300)||
       (e.turn!==undefined&&(!Number.isInteger(e.turn)||e.turn<1||e.turn>5))||(e.attempt!==undefined&&(!Number.isInteger(e.attempt)||(!e.turn&&e.role!=='tool')||e.attempt<1||e.attempt>3))||(e.role!==undefined&&(e.role==='tool'?e.turn!==undefined:e.role!==roleOrder[(e.turn??0)-1]))||(e.model!==undefined&&(!e.role||e.model!==(e.role==='reviewer'?(r.reviewerModel??r.model):r.model)))||
-      (e.outcome!==undefined&&!['reserved','observed','failed','attempted','received','accepted','rejected','retry','completed','skipped','needs_human','unknown'].includes(e.outcome))||(e.artifactSha256!==undefined&&!hash.test(e.artifactSha256))||(e.promptSha256!==undefined&&!hash.test(e.promptSha256))||[e.durationMs,e.promptTokens,e.completionTokens].some(n=>n!==undefined&&(!Number.isSafeInteger(n)||n<0))||(e.httpStatus!==undefined&&(!Number.isInteger(e.httpStatus)||e.httpStatus<100||e.httpStatus>599)))bad();
-    ids.add(e.id);traces.add(e.traceId);previous=e.at;
+      (e.outcome!==undefined&&!['reserved','observed','failed','attempted','received','accepted','rejected','retry','completed','skipped','needs_human','unknown','requested','cancelled'].includes(e.outcome))||(e.artifactSha256!==undefined&&!hash.test(e.artifactSha256))||(e.promptSha256!==undefined&&!hash.test(e.promptSha256))||[e.durationMs,e.promptTokens,e.completionTokens].some(n=>n!==undefined&&(!Number.isSafeInteger(n)||n<0))||(e.httpStatus!==undefined&&(!Number.isInteger(e.httpStatus)||e.httpStatus<100||e.httpStatus>599)))bad();
+    ids.add(e.id);traces.add(e.traceId);
     return {id:e.id,kind:e.kind,traceId:e.traceId,at:e.at,summary:e.summary,...(e.parentTraceId?{parentTraceId:e.parentTraceId}:{}),...(e.turn!==undefined?{turn:e.turn}:{}),...(e.attempt!==undefined?{attempt:e.attempt}:{}),...(e.role?{role:e.role}:{}),...(e.model?{model:e.model}:{}),...(e.outcome?{outcome:e.outcome}:{}),...(e.artifactSha256?{artifactSha256:e.artifactSha256}:{}),...(e.promptSha256?{promptSha256:e.promptSha256}:{}),...(e.durationMs!==undefined?{durationMs:e.durationMs}:{}),...(e.promptTokens!==undefined?{promptTokens:e.promptTokens}:{}),...(e.completionTokens!==undefined?{completionTokens:e.completionTokens}:{}),...(e.httpStatus!==undefined?{httpStatus:e.httpStatus}:{}),...(e.publicInput?{publicInput:projectPublicInput(e.publicInput)}:{})};
   });
 }
@@ -120,7 +120,7 @@ function projectOrchestration(r:Partial<CollaborationRecord>,messages:Collaborat
       if(!m||JSON.stringify(m)!==JSON.stringify(messages[accepted]))bad();
       priorAccepted=m;priorRejected=undefined;accepted++;count=1;
       if(m.structured&&'action' in m.structured&&m.structured.action==='escalate')terminalAttempt=true;
-      else if(turn===3&&m.structured&&'verdict' in m.structured&&m.structured.verdict==='approve'){skippedRework=true;turn=5;}
+      else if(turn===3&&m.structured&&'verdict' in m.structured&&m.structured.verdict==='approve'&&r.reviewVerdict==='approve'){skippedRework=true;turn=5;}
       else turn++;
     }else if(a.status==='rejected'){rejected++;priorRejected=m;count++;if(count>3)terminalAttempt=true;}
     else{failed++;terminalAttempt=true;}
@@ -132,12 +132,12 @@ function projectOrchestration(r:Partial<CollaborationRecord>,messages:Collaborat
   if(accepted!==messages.length||messages.some(m=>!m.structured))bad();
   const review=messages.find(m=>m.turn===3)?.structured,dev=messages.find(m=>m.turn===4)?.structured;
   if(dev&&(!review||!('verdict' in review)||!('acknowledgedReview' in dev)||dev.acknowledgedReview!==review.verdict))bad();
-  if(review&&'verdict' in review&&r.reviewVerdict!==({approve:'approve',changes:'changes_requested',unknown:'undetermined'} as const)[review.verdict])bad();
+  if(review&&'verdict' in review&&r.reviewVerdict!==({approve:'approve',changes:'changes_requested',unknown:'undetermined'} as const)[review.verdict]&&!(r.status==='cancelled'&&r.reviewVerdict===undefined&&messages.at(-1)?.turn===3))bad();
   const o=r.objective;
   if(!o||o.accepted!==accepted||o.rejected!==rejected||o.failed!==failed||o.corrections!==corrections||o.maxAttemptsPerRole!==3||o.maxCalls!==15||o.usedCalls!==source.length||!timestamp(o.deadlineAt)||Date.parse(o.deadlineAt)<=Date.parse(r.createdAt!)||
-    (o.skippedTurns!==undefined&&(!Array.isArray(o.skippedTurns)||o.skippedTurns.length!==1||o.skippedTurns[0]?.turn!==4||o.skippedTurns[0]?.reason!=='review_approve_no_rework'))||!!o.skippedTurns!==skippedRework||!['in_progress','passed','needs_human'].includes(o.status)||
+    (o.skippedTurns!==undefined&&(!Array.isArray(o.skippedTurns)||o.skippedTurns.length!==1||o.skippedTurns[0]?.turn!==4||o.skippedTurns[0]?.reason!=='review_approve_no_rework'))||!!o.skippedTurns!==skippedRework||!['in_progress','passed','needs_human','cancelled'].includes(o.status)||
     (r.status==='succeeded'&&(o.status!=='passed'||(accepted!==(skippedRework?4:5)||terminalAttempt||turn!==6)||!toolEvidence))|| (o.status==='passed'&&r.status!=='succeeded')||
-    ((r.status==='failed'||r.status==='needs_review')&&o.status!=='needs_human')||((r.status==='queued'||r.status==='running')&&o.status!=='in_progress'))bad();
+    ((r.status==='failed'||r.status==='needs_review')&&o.status!=='needs_human')||(r.status==='cancelled'&&o.status!=='cancelled')||(o.status==='cancelled'&&r.status!=='cancelled')||((r.status==='queued'||r.status==='running')&&o.status!=='in_progress'))bad();
   const traceEvents=projectTraceEvents(r.traceEvents,r);
   return {policy:'evidence-first-v1' as const,...(traceEvents?{traceEvents}:{}),...(toolEvidence?{toolEvidence}:{}),...(toolFailure?{toolFailure:{code:toolFailure.code}}:{}),attempts,objective:{accepted,rejected,failed,corrections,maxAttemptsPerRole:3 as const,maxCalls:15 as const,usedCalls:o.usedCalls,deadlineAt:o.deadlineAt,...(o.skippedTurns?{skippedTurns:[{turn:4 as const,reason:'review_approve_no_rework' as const}]}:{}),status:o.status}};
 }
@@ -148,6 +148,8 @@ function record(raw:unknown,project:string,requirement:string):CollaborationReco
     (r.operatorArtifactSha256!==undefined&&!hash.test(r.operatorArtifactSha256))||(r.reviewerModel!==undefined&&!plain(r.reviewerModel,256))||(r.reviewerOperatorArtifactSha256!==undefined&&(!r.reviewerModel||!hash.test(r.reviewerOperatorArtifactSha256)))||!timestamp(r.createdAt)||!timestamp(r.updatedAt)||
     Date.parse(r.updatedAt)<Date.parse(r.createdAt)||!Array.isArray(r.messages)||r.messages.length>roleOrder.length)bad();
   const messages:CollaborationMessage[]=r.messages.map((m,i)=>message(m,r,r.policy==='evidence-first-v1'?m.turn:i+1,i===0?undefined:r.messages![i-1]?.traceId,r.messages![i-1]?.finishedAt));
+  if((r.cancelRequested!==undefined&&typeof r.cancelRequested!=='boolean')||(r.cancelledBy!==undefined&&!plain(r.cancelledBy,256))||(r.cancelRequestedAt!==undefined&&!timestamp(r.cancelRequestedAt))||(r.cancelledAt!==undefined&&!timestamp(r.cancelledAt))||
+    (r.cancelRequested&&(!r.cancelledBy||!r.cancelRequestedAt))||(r.status==='cancelled'&&(!r.cancelRequested||!r.cancelledAt))||(r.cancelledAt!==undefined&&(!r.cancelRequested||!r.cancelRequestedAt||Date.parse(r.cancelledAt)<Date.parse(r.cancelRequestedAt)||r.status!=='cancelled')))bad();
   const orchestration=r.policy==='evidence-first-v1'?projectOrchestration(r,messages):undefined;
   if(r.policy!==undefined&&!orchestration)bad();
   if(orchestration&&(r.reward||r.factualRubric||r.trainingExportedAt))bad();
@@ -172,7 +174,7 @@ function record(raw:unknown,project:string,requirement:string):CollaborationReco
   const draft=r.learningDraft;
   if(draft&&(!bounded(draft.id,128)||draft.status!=='draft'||draft.publicationStatus!=='not_published'||!plain(draft.content,32000)||!plain(draft.author,256)||!timestamp(draft.createdAt)||r.status!=='succeeded'))bad();
   return {id:r.id!,project,requirementId:requirement,status:r.status!,source:'configured_loopback_model',actor:r.actor,model:r.model,
-    createdAt:r.createdAt,updatedAt:r.updatedAt,messages,...(r.operatorArtifactSha256?{operatorArtifactSha256:r.operatorArtifactSha256}:{}),...(r.reviewerModel?{reviewerModel:r.reviewerModel}:{}),...(r.reviewerOperatorArtifactSha256?{reviewerOperatorArtifactSha256:r.reviewerOperatorArtifactSha256}:{}),
+    createdAt:r.createdAt,updatedAt:r.updatedAt,messages,...(r.cancelRequested!==undefined?{cancelRequested:r.cancelRequested}:{}),...(r.cancelledBy?{cancelledBy:r.cancelledBy}:{}),...(r.cancelRequestedAt?{cancelRequestedAt:r.cancelRequestedAt}:{}),...(r.cancelledAt?{cancelledAt:r.cancelledAt}:{}),...(r.operatorArtifactSha256?{operatorArtifactSha256:r.operatorArtifactSha256}:{}),...(r.reviewerModel?{reviewerModel:r.reviewerModel}:{}),...(r.reviewerOperatorArtifactSha256?{reviewerOperatorArtifactSha256:r.reviewerOperatorArtifactSha256}:{}),
     ...(orchestration??{}),...(r.reviewVerdict?{reviewVerdict:r.reviewVerdict}:{}),...(r.trainingExportedAt?{trainingExportedAt:r.trainingExportedAt}:{}),...(failure?{failure:{turn:failure.turn,role:failure.role,code:failure.code}}:{}),...(r.error?{error:r.error}:{}),
     ...(reward?{reward:{score:reward.score,positive:reward.positive,penalties:reward.penalties,basis:'bounded_role_response_count'}}:{}),
     ...(rubric?{factualRubric:{policyVersion:rubric.policyVersion,checks:rubric.checks.map(c=>({key:c.key,turn:c.turn,expected:c.expected,...(c.observed!==undefined?{observed:c.observed}:{}),status:c.status})),passed:rubric.passed,penalties:rubric.penalties,score:rubric.score,qualityStatus:rubric.qualityStatus}}:{}),...(ratings?{ratings:ratings.map(x=>({turn:x.turn,rating:x.rating,actor:x.actor,at:x.at}))}:{}),...(draft?{learningDraft:{id:draft.id,status:'draft',content:draft.content,publicationStatus:'not_published',author:draft.author,createdAt:draft.createdAt}}:{})};
@@ -220,6 +222,7 @@ async function request(url:string,init?:RequestInit):Promise<unknown>{
 export const collaborationApi={
   view:async(project:string,requirement:string,signal?:AbortSignal)=>validateCollaborationView(await request(path(project,requirement,'collaboration'),{signal}),project,requirement),
   start:async(project:string,requirement:string,key:string)=>validateCollaborationReceipt(await request(path(project,requirement,'collaborations'),{method:'POST',headers:{'Idempotency-Key':key}}),project,requirement).collaboration,
+  cancel:async(project:string,requirement:string,runId:string)=>{if(!id.test(runId))bad();const result=validateCollaborationReceipt(await request(path(project,requirement,'collaboration/cancel'),{method:'POST',body:JSON.stringify({runId})}),project,requirement).collaboration;if(result.id!==runId)bad();return result;},
   rate:async(project:string,requirement:string,turn:number,rating:HumanRating)=>validateCollaborationReceipt(await request(path(project,requirement,'collaboration/rating'),{method:'POST',body:JSON.stringify({turn,rating})}),project,requirement).collaboration,
   learningDraft:async(project:string,requirement:string)=>validateCollaborationReceipt(await request(path(project,requirement,'collaboration/learning-draft'),{method:'POST',body:JSON.stringify({optIn:true})}),project,requirement).collaboration,
   auditExport:async(project:string,requirement:string)=>validateCollaborationAuditExport(await request(path(project,requirement,'collaboration/audit-export')),project,requirement),

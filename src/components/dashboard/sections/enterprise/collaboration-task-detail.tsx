@@ -1,0 +1,24 @@
+'use client';
+import {useQuery,useQueryClient} from '@tanstack/react-query';
+import {Button} from '@/components/ui/button';
+import {Badge} from '@/components/ui/badge';
+import {Sheet,SheetContent,SheetDescription,SheetHeader,SheetTitle} from '@/components/ui/sheet';
+import {ApiError} from '@/lib/api-error';
+import {collaborationApi} from '@/lib/solo-dev-collaboration-api';
+import {durableRunLabels} from '@/lib/solo-dev-api';
+import {hashForSection} from '@/lib/nav-hash';
+import {CollaborationCancelControl,collaborationActive} from '../solo-dev/collaboration-cancel-control';
+import {formatTime} from '../solo-dev/solo-dev-ui';
+import {CopyButton} from '@/components/dashboard/copy-button';
+export function CollaborationTaskDetail({identity,selection,close}:{identity:string;selection:{project:string;requirement:string;run:string};close:()=>void}){
+ const client=useQueryClient(),{project,requirement,run}=selection;
+ const key=['solo-dev-task-center',identity,'collaboration-detail',project,requirement,run];
+ const q=useQuery({queryKey:key,queryFn:async({signal})=>{const view=await collaborationApi.view(project,requirement,signal);if(view.collaboration?.id!==run)throw new ApiError('未找到该工单的原运行编号',404,requirement);return view;},retry:false,staleTime:0,refetchOnMount:'always',refetchOnWindowFocus:'always',refetchInterval:x=>x.state.error instanceof ApiError&&[401,403,404].includes(x.state.error.status)?false:x.state.data?.collaboration&&collaborationActive(x.state.data.collaboration)?2000:5000});
+ const denied=q.error instanceof ApiError&&[401,403,404].includes(q.error.status),record=denied?undefined:q.data?.collaboration;
+ const fresh=q.isSuccess&&!q.isError&&!q.isFetching&&!q.isPaused;
+ const refresh=()=>{void client.invalidateQueries({queryKey:['solo-dev-task-center',identity]});void client.invalidateQueries({queryKey:['solo-dev']});};
+ const ticketHash='#'+hashForSection('solo-dev')+'?'+new URLSearchParams({project,ticket:requirement});
+ return <Sheet open onOpenChange={v=>{if(!v)close();}}><SheetContent side="right" className="overflow-y-auto sm:max-w-xl"><SheetHeader className="border-b"><SheetTitle>Agent Loop 运行详情</SheetTitle><SheetDescription>后台一工单一运行编号，取消与恢复状态以同编号独立读回为准。不是外部执行或生产交付。</SheetDescription></SheetHeader><div className="space-y-3 px-4 pb-4"><div className="flex flex-wrap items-start gap-2"><code className="min-w-0 flex-1 break-all text-xs">{run}</code><CopyButton text={run} label="复制 Agent Loop 运行编号"/><Button size="sm" variant="outline" disabled={q.isFetching} onClick={()=>void q.refetch()}>刷新详情</Button></div>{!fresh&&<p role={q.isError?'alert':'status'} className="rounded border p-2 text-xs text-status-waiting">{denied?'运行或访问权限已失效，未展示旧记录。':q.isError?'运行读回未确认，暂停操作。':'正在读取实际运行状态。'}</p>}
+ {record&&<><div className="space-y-3 rounded border p-3 text-xs"><div className="flex flex-wrap gap-2"><Badge variant="outline">{durableRunLabels[record.status]}</Badge><Badge variant="secondary">Agent Loop</Badge>{record.cancelRequested&&record.status!=='cancelled'&&<Badge variant="outline">取消待确认</Badge>}</div><dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-2"><dt className="text-muted-foreground">项目</dt><dd className="break-all">{record.project}</dd><dt className="text-muted-foreground">工单</dt><dd className="break-all font-mono">{record.requirementId}</dd><dt className="text-muted-foreground">原发起人</dt><dd className="break-all">{record.actor}</dd><dt className="text-muted-foreground">主配置</dt><dd className="break-all">{record.model}</dd>{record.reviewerModel&&<><dt className="text-muted-foreground">复核配置</dt><dd className="break-all">{record.reviewerModel}</dd></>}<dt className="text-muted-foreground">提交时间</dt><dd>{formatTime(record.createdAt)}</dd><dt className="text-muted-foreground">最近读回</dt><dd>{formatTime(record.updatedAt)}</dd>{record.objective&&<><dt className="text-muted-foreground">调用预算</dt><dd>{record.objective.usedCalls}/{record.objective.maxCalls} · 已通过角色 {record.objective.accepted}</dd><dt className="text-muted-foreground">自动停止截止</dt><dd>{formatTime(record.objective.deadlineAt)}</dd></>}<dt className="text-muted-foreground">工具 Trace</dt><dd className="flex min-w-0 items-start gap-1">{record.toolEvidence?<><code className="min-w-0 flex-1 break-all">{record.toolEvidence.traceId}</code><CopyButton text={record.toolEvidence.traceId} label="复制工具 Trace"/></>:'尚无已保存工具证据'}</dd><dt className="text-muted-foreground">实际事件数</dt><dd>{record.traceEvents?.length??'历史记录未提供'}</dd></dl>{record.error&&<p className="break-words rounded border p-2 text-status-waiting">停止/失败原因：{record.error}</p>}{record.status==='queued'&&<p className="text-muted-foreground">正在等待服务端准入/执行，不推断队列位置或剩余秒数。</p>}<CollaborationCancelControl key={record.id} record={record} fresh={fresh} onObserved={v=>client.setQueryData(key,v)} onRefresh={refresh}/><Button asChild variant="outline" size="sm"><a href={ticketHash}>打开工单完整调用链与证据</a></Button></div></>}
+ </div></SheetContent></Sheet>;
+}
