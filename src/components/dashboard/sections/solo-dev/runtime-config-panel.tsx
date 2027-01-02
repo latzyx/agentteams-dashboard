@@ -47,8 +47,8 @@ function formKey(form: SoloConfigInput): string {
 }
 
 function configSourceTone(source?: string): string {
-  if (source === 'stored') return 'bg-primary/10 text-primary';
-  if (source === 'env') return 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
+  if (source === 'stored') return 'bg-status-info/15 text-status-info';
+  if (source === 'env') return 'bg-status-waiting/15 text-status-waiting';
   return 'bg-muted text-muted-foreground';
 }
 
@@ -117,7 +117,7 @@ export function RuntimeConfigPanel() {
   return (
     <div className="space-y-3">
       {warnings.length > 0 && (
-        <div role="alert" className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-amber-800 dark:text-amber-200">
+        <div role="alert" className="space-y-1 rounded-lg border border-status-waiting/30 bg-status-waiting/10 p-3 text-xs text-status-waiting">
           <div className="flex items-center gap-1.5 font-medium">
             <CircleAlert className="size-4" /> 生效告警（已按安全默认回退）
           </div>
@@ -127,10 +127,10 @@ export function RuntimeConfigPanel() {
         </div>
       )}
       {saveError && (
-        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive">{saveError}</p>
+        <p role="alert" className="rounded-lg border border-status-failed/30 bg-status-failed/5 p-3 text-xs text-status-failed">{saveError}</p>
       )}
       {config.error && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-status-failed/30 bg-status-failed/5 p-3 text-xs text-status-failed">
           <span>{soloDevError(config.error)}（运行配置读写均需管理员权限）</span>
           <Button size="sm" variant="outline" onClick={() => config.refetch()} disabled={config.isFetching}>重试</Button>
         </div>
@@ -149,7 +149,7 @@ export function RuntimeConfigPanel() {
           <section className={`${panel} space-y-3 p-4`} aria-label="当前生效配置">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <div className="font-medium">当前生效值（全局，对所有系统生效）</div>
+                <div className="text-sm font-medium">当前生效值（全局，对所有系统生效）</div>
                 <p className="text-xs text-muted-foreground">优先级：后台已配置 &gt; 环境变量 &gt; 默认值；字段留空即清除该字段的后台覆盖。</p>
               </div>
               <Button size="sm" variant="outline" onClick={() => config.refetch()} disabled={config.isFetching}>
@@ -184,7 +184,7 @@ export function RuntimeConfigPanel() {
           <form onSubmit={submit} className={`${panel} space-y-4 p-4`} aria-label="后台维护配置">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <div className="flex items-center gap-1.5 font-medium"><SlidersHorizontal className="size-4" /> 后台维护配置</div>
+                <div className="flex items-center gap-1.5 text-sm font-medium"><SlidersHorizontal className="size-4" /> 后台维护配置</div>
                 <p className="text-xs text-muted-foreground">保存后立即热生效（重建执行层与提案器），无需重启 Controller；留空即回落环境变量 / 默认。</p>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -247,12 +247,12 @@ export function RuntimeConfigPanel() {
             </div>
 
             {sandboxRisk && (
-              <p className="rounded-lg bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-200">
+              <p className="rounded-lg bg-status-waiting/10 px-2.5 py-2 text-xs text-status-waiting">
                 git-sandbox 需要根目录：填写 execRoot，或由环境变量 {envNames.execRoot ?? 'AGENTTEAMS_SOLODEV_EXEC_ROOT'} 提供；两者都没有时保存会被拒绝（400）。
               </p>
             )}
             {harnessRisk && (
-              <p className="rounded-lg bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-200">
+              <p className="rounded-lg bg-status-waiting/10 px-2.5 py-2 text-xs text-status-waiting">
                 {adapters.length === 0 ? '当前没有已注册的 harness 适配器；' : ''}
                 harness 仅在 git-sandbox 执行层且选择已注册适配器时生效，不满足的组合保存后会回落 builtin 并在生效告警中说明。
               </p>

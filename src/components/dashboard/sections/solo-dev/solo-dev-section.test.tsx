@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { soloDevApi } from '@/lib/solo-dev-api';
 import { SoloDevSection } from './solo-dev-section';
 
@@ -166,24 +166,34 @@ async function selectTab(name: RegExp) {
   fireEvent.mouseDown(await screen.findByRole('tab', { name }), { button: 0 });
 }
 
+function clickGlobalConfig() {
+  fireEvent.click(screen.getByRole('button', { name: /运行配置（全局）/ }));
+}
+
+const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+beforeAll(() => { HTMLElement.prototype.scrollIntoView = vi.fn(); });
+afterAll(() => {
+  if (originalScrollIntoView) HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+  else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+});
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('一人开发团队页面', () => {
-  it('默认进入工单清单：阶段统计、搜索、阶段筛选', async () => {
+  it('默认进入工单清单：阶段筛选、搜索与清除筛选', async () => {
     mockApi();
     view();
     expect(await screen.findByText('工单清单 (1)')).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: '阶段统计' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '阶段筛选' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '工单 为表单增加必填项校验' })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('搜索工单'), { target: { value: '不存在的关键字' } });
-    expect(screen.getByText('没有符合当前搜索 / 筛选条件的工单。')).toBeInTheDocument();
+    expect(screen.getByText('没有符合当前搜索或筛选条件的工单')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
     expect(screen.getByRole('button', { name: '工单 为表单增加必填项校验' })).toBeInTheDocument();
 
     const filters = screen.getByRole('group', { name: '阶段筛选' });
     fireEvent.click(within(filters).getByRole('button', { name: /待人工 0/ }));
-    expect(screen.getByText('没有符合当前搜索 / 筛选条件的工单。')).toBeInTheDocument();
+    expect(screen.getByText('没有符合当前搜索或筛选条件的工单')).toBeInTheDocument();
     fireEvent.click(within(filters).getByRole('button', { name: /已沉淀 1/ }));
     expect(screen.getByRole('button', { name: '工单 为表单增加必填项校验' })).toBeInTheDocument();
   });
@@ -203,19 +213,17 @@ describe('一人开发团队页面', () => {
     });
     view();
     expect(await screen.findByText('工单清单 (25)')).toBeInTheDocument();
-    expect(await screen.findByText('第 1-20 条，共 25 条')).toBeInTheDocument();
+    expect(await screen.findByText('共 25 个工单 · 第 1 / 2 页')).toBeInTheDocument();
     // 默认按更新时间倒序：最新的 T25 在第一页，最早的 T01 在第二页
     expect(screen.getByRole('button', { name: '工单 工单 T25' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '工单 工单 T01' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /下一页/ }));
-    expect(screen.getByText('第 21-25 条，共 25 条')).toBeInTheDocument();
-    expect(screen.getByText('第 2 / 2 页')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    expect(screen.getByText('共 25 个工单 · 第 2 / 2 页')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '工单 工单 T01' })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('每页条数'), { target: { value: '10' } });
-    expect(screen.getByText('第 1-10 条，共 25 条')).toBeInTheDocument();
-    expect(screen.getByText('第 1 / 3 页')).toBeInTheDocument();
+    expect(screen.getByText('共 25 个工单 · 第 1 / 3 页')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('排序方式'), { target: { value: 'priority' } });
     const rows = screen.getAllByRole('button', { name: /^工单 工单 T/ });
@@ -242,11 +250,11 @@ describe('一人开发团队页面', () => {
     mockApi();
     view();
     await screen.findByText('工单清单 (1)');
-    await selectTab(/技能 \(1\)/);
+    await selectTab(/^技能/);
     expect(await screen.findByText('solo-form-validation')).toBeInTheDocument();
     expect(screen.getByText(/提示定位到字段/)).toBeInTheDocument();
 
-    await selectTab(/设置/);
+    await selectTab(/^设置/);
     expect(await screen.findByText('系统信息')).toBeInTheDocument();
     fireEvent.change(await screen.findByLabelText('IM 消息内容'), { target: { value: '请为表单增加校验提示' } });
     fireEvent.click(screen.getByRole('button', { name: /从 IM 文本生成需求/ }));
@@ -279,7 +287,7 @@ describe('一人开发团队页面', () => {
     expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/requirements/'))).toBe(true);
     expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/skills/'))).toBe(true);
     expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/binding/'))).toBe(true);
-    await selectTab(/精炼实验/);
+    await selectTab(/^精炼实验/);
     await waitFor(() =>
       expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/refine/'))).toBe(true),
     );
@@ -317,7 +325,7 @@ describe('一人开发团队页面', () => {
     expect(screen.getByText('基线环境')).toBeInTheDocument();
     expect(screen.getByText('沙箱开发测试')).toBeInTheDocument();
     expect(screen.getByText('UAT 测试环境')).toBeInTheDocument();
-    expect(screen.getByText('验收沉淀', { selector: 'div' })).toBeInTheDocument();
+    expect(screen.getByText('验收沉淀')).toBeInTheDocument();
     expect(screen.getByText('交互记录（1）')).toBeInTheDocument();
     expect(screen.getByText('检查项全部通过')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '工单操作' })).toBeInTheDocument();
@@ -356,7 +364,7 @@ describe('一人开发团队页面', () => {
     ];
     view();
     await screen.findByText('工单清单 (3)');
-    await selectTab(/环境/);
+    await selectTab(/^环境/);
     expect(await screen.findByText('默认环境')).toBeInTheDocument();
     expect(screen.getAllByText('云盘工作区').length).toBeGreaterThan(0);
     expect(screen.getByText('无需 Git')).toBeInTheDocument();
@@ -375,7 +383,7 @@ describe('一人开发团队页面', () => {
     mockApi();
     view();
     await screen.findByText('工单清单 (1)');
-    await selectTab(/环境/);
+    await selectTab(/^环境/);
     expect(await screen.findByText('Git 仓库（可选）')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: /连接 Git 仓库/ }));
     fireEvent.change(await screen.findByLabelText('仓库地址'), { target: { value: 'https://git.local/new.git' } });
@@ -403,7 +411,7 @@ describe('一人开发团队页面', () => {
     };
     view();
     await screen.findByText('工单清单 (1)');
-    await selectTab(/环境/);
+    await selectTab(/^环境/);
     expect(await screen.findByText('启用 git-sandbox 执行层')).toBeInTheDocument();
     expect(await screen.findByText(/Git 沙箱未启用/)).toBeInTheDocument();
     expect((await screen.findAllByText(/当前全局执行层/)).length).toBeGreaterThan(0);
@@ -416,7 +424,7 @@ describe('一人开发团队页面', () => {
     mockApi();
     view();
     await screen.findByText('工单清单 (1)');
-    await selectTab(/精炼实验/);
+    await selectTab(/^精炼实验/);
     expect(await screen.findByText('技能精炼实验（0）')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText('精炼基线工单')).not.toBeDisabled());
     fireEvent.change(screen.getByLabelText('精炼基线工单'), { target: { value: 'req-1' } });
@@ -446,7 +454,7 @@ describe('一人开发团队页面', () => {
     mockApi();
     view();
     await screen.findByText('工单清单 (1)');
-    await selectTab(/运行配置（全局）/);
+    await clickGlobalConfig();
     expect(await screen.findByText('C:/solodev-rt')).toBeInTheDocument();
     expect(screen.getAllByText('后台已配置').length).toBeGreaterThan(0);
     expect(screen.getByText('AGENTTEAMS_SOLODEV_EXEC_RUNTIME')).toBeInTheDocument();
@@ -486,7 +494,7 @@ describe('一人开发团队页面', () => {
     };
     view();
     await screen.findByText('工单清单 (1)');
-    await selectTab(/运行配置（全局）/);
+    await clickGlobalConfig();
     expect(
       await screen.findByText('harness 运行时仅在 git-sandbox 执行层下生效，当前执行层为 embedded，已回退 builtin'),
     ).toBeInTheDocument();

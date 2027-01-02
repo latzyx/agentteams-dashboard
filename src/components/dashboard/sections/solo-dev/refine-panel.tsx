@@ -14,7 +14,8 @@ import {
   refineStatusLabels, refineVerdictLabels, soloDevApi, soloDevError, statusLabels,
   type RefineExperiment, type RefineOutcome, type SoloRequirement,
 } from '@/lib/solo-dev-api';
-import { formatTime, panel, sectionHead, statusTone } from './solo-dev-ui';
+import { StatusPill } from './status-pill';
+import { formatTime, panel, sectionHead } from './solo-dev-ui';
 
 function OutcomeBlock({ label, outcome }: { label: string; outcome?: RefineOutcome | null }) {
   if (!outcome) {
@@ -106,14 +107,12 @@ function ExperimentCard({
   const proposing = action.isPending && action.variables === 'proposal';
 
   return (
-    <div className="space-y-3 rounded-lg border p-3">
+    <div className="space-y-3 rounded-xl border bg-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium break-all">{exp.skillName}</span>
-            <span className={`rounded-md px-1.5 py-0.5 text-xs ${statusTone(exp.status)}`}>
-              {refineStatusLabels[exp.status] ?? exp.status}
-            </span>
+            <StatusPill status={exp.status} label={refineStatusLabels[exp.status] ?? exp.status} />
             <code className="rounded bg-muted px-1 py-0.5 text-[11px]">{exp.id}</code>
           </div>
           <div className="text-xs text-muted-foreground">
@@ -124,7 +123,7 @@ function ExperimentCard({
       </div>
 
       {error && (
-        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive">{error}</p>
+        <p role="alert" className="rounded-lg border border-status-failed/30 bg-status-failed/5 p-2 text-xs text-status-failed">{error}</p>
       )}
       {exp.note && <p className="rounded-lg bg-muted/60 p-2 text-xs text-muted-foreground">{exp.note}</p>}
 
@@ -199,9 +198,7 @@ function ExperimentCard({
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="font-medium">探针证据对比</span>
-            <span className={`rounded-md px-1.5 py-0.5 ${statusTone(exp.evidence.verdict ?? '')}`}>
-              {refineVerdictLabels[exp.evidence.verdict ?? ''] ?? exp.evidence.verdict ?? '—'}
-            </span>
+            <StatusPill status={exp.evidence.verdict ?? ''} label={refineVerdictLabels[exp.evidence.verdict ?? ''] ?? exp.evidence.verdict ?? '—'} />
             {exp.evidence.note && <span className="text-muted-foreground">{exp.evidence.note}</span>}
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -300,7 +297,7 @@ export function RefinePanel({
       </div>
 
       <form
-        className="space-y-2 rounded-lg border p-3"
+        className="space-y-2.5 rounded-xl border bg-muted/20 p-3.5"
         aria-label="新建精炼实验"
         onSubmit={(e) => {
           e.preventDefault();
@@ -314,7 +311,7 @@ export function RefinePanel({
       >
         <div className="text-xs font-medium text-muted-foreground">新建精炼实验</div>
         {startError && (
-          <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive">{startError}</p>
+          <p role="alert" className="rounded-lg border border-status-failed/30 bg-status-failed/5 p-2 text-xs text-status-failed">{startError}</p>
         )}
         <div className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] sm:items-end">
           <label className="space-y-1">
@@ -357,7 +354,7 @@ export function RefinePanel({
       </form>
 
       {list.error && (
-        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive">
+        <p role="alert" className="rounded-lg border border-status-failed/30 bg-status-failed/5 p-3 text-xs text-status-failed">
           {soloDevError(list.error)}
         </p>
       )}

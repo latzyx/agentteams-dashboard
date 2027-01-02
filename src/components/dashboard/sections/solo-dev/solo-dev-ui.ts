@@ -18,16 +18,32 @@ export function hasValidTime(value?: string): boolean {
   return !Number.isNaN(date.getTime()) && date.getFullYear() >= 2000;
 }
 
+/**
+ * 状态配色统一走 globals.css 的语义状态 token（status-running / waiting /
+ * info / done / failed），不写死具体色值，亮色、暗色、高对比主题自动同步。
+ */
 export function statusTone(status: string): string {
-  if (status === 'done' || status === 'adopted') return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300';
+  if (status === 'done' || status === 'adopted' || status === 'improved') {
+    return 'bg-status-done/15 text-status-done';
+  }
   if (status === 'needs_human' || status === 'failed' || status === 'rejected' || status === 'worse') {
-    return 'bg-red-500/15 text-red-700 dark:text-red-300';
+    return 'bg-status-failed/15 text-status-failed';
   }
-  if (status === 'verifying' || status === 'healed' || status === 'awaiting_review' || status === 'probing' || status === 'delivered') {
-    return 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
+  if (status === 'verifying' || status === 'healed' || status === 'awaiting_review' || status === 'probing') {
+    return 'bg-status-waiting/15 text-status-waiting';
   }
-  if (status === 'improved') return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300';
-  return 'bg-primary/10 text-primary';
+  if (status === 'delivered') return 'bg-status-info/15 text-status-info';
+  if (status === 'working') return 'bg-status-running/15 text-status-running';
+  return 'bg-muted text-muted-foreground';
+}
+
+export function statusDot(status: string): string {
+  if (status === 'done' || status === 'adopted' || status === 'improved') return 'bg-status-done';
+  if (status === 'needs_human' || status === 'failed' || status === 'rejected' || status === 'worse') return 'bg-status-failed';
+  if (status === 'verifying' || status === 'healed' || status === 'awaiting_review' || status === 'probing') return 'bg-status-waiting';
+  if (status === 'delivered') return 'bg-status-info';
+  if (status === 'working') return 'bg-status-running';
+  return 'bg-muted-foreground';
 }
 
 /**

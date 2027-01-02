@@ -12,15 +12,23 @@ import {
   sourceLabels, statusLabels, timelineActionLabels,
   type SoloRequirement,
 } from '@/lib/solo-dev-api';
+import { StatusPill } from './status-pill';
 import {
-  formatTime, LIFECYCLE_STEPS, lifecycleIndex, muted, nextActionLabel, panel, statusTone,
+  formatTime, LIFECYCLE_STEPS, lifecycleIndex, muted, nextActionLabel,
 } from './solo-dev-ui';
 
 function timelineTone(action: string): string {
-  if (['done', 'merged', 'delivered'].includes(action)) return 'text-emerald-600 dark:text-emerald-400';
-  if (['needs_human', 'self-heal-failed'].includes(action)) return 'text-red-600 dark:text-red-400';
-  if (['self-heal', 'verifying'].includes(action)) return 'text-amber-600 dark:text-amber-400';
-  return 'text-primary';
+  if (['done', 'merged', 'delivered'].includes(action)) return 'text-status-done';
+  if (['needs_human', 'self-heal-failed'].includes(action)) return 'text-status-failed';
+  if (['self-heal', 'verifying'].includes(action)) return 'text-status-waiting';
+  return 'text-status-info';
+}
+
+function timelineDot(action: string): string {
+  if (['done', 'merged', 'delivered'].includes(action)) return 'bg-status-done';
+  if (['needs_human', 'self-heal-failed'].includes(action)) return 'bg-status-failed';
+  if (['self-heal', 'verifying'].includes(action)) return 'bg-status-waiting';
+  return 'bg-status-info';
 }
 
 function lifecycleNote(status: SoloRequirement['status'], hasSession: boolean): string {
@@ -70,32 +78,36 @@ export function TicketDetail({
   const open = req.status !== 'done' && req.status !== 'needs_human';
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
-      {/* 主栏：工单内容与时间线（类似常见 issue 详情页） */}
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
+      {/* 主栏：工单内容、环境进度与交互记录（GitHub issue / Linear 详情页结构） */}
       <div className="min-w-0 space-y-4">
-        <section className={`${panel} space-y-3 p-4`}>
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-semibold">{req.title}</h2>
-              <span className={`rounded-md px-1.5 py-0.5 text-xs ${statusTone(req.status)}`}>
-                {statusLabels[req.status]}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              <span>{sourceLabels[req.source] ?? req.source}</span>
-              {req.from && <span>· {req.from}</span>}
-              <span>· {req.priority}</span>
-              <span>· 创建 {formatTime(req.createdAt)}</span>
-              <span>· 更新 {formatTime(req.updatedAt)}</span>
+        <section className="space-y-3 rounded-xl border bg-card p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-semibold tracking-tight">{req.title}</h2>
+                <StatusPill status={req.status} label={statusLabels[req.status]} />
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                <span className="font-mono">{req.id}</span>
+                <span>·</span>
+                <span>{sourceLabels[req.source] ?? req.source}{req.from ? ` · ${req.from}` : ''}</span>
+                <span>·</span>
+                <span>{req.priority}</span>
+                <span>·</span>
+                <span>创建 {formatTime(req.createdAt)}</span>
+                <span>·</span>
+                <span>更新 {formatTime(req.updatedAt)}</span>
+              </div>
             </div>
           </div>
           {req.body ? (
-            <p className="rounded-lg bg-muted/50 px-3 py-2 leading-relaxed">{req.body}</p>
+            <p className="rounded-lg bg-muted/40 px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">{req.body}</p>
           ) : (
-            <p className={muted}>未填写工单说明。</p>
+            <p className={`${muted} text-xs`}>未填写工单说明。</p>
           )}
           {req.blockReason && (
-            <p role="alert" className="flex items-start gap-1.5 rounded-lg bg-red-500/10 p-2.5 text-red-700 dark:text-red-300">
+            <p role="alert" className="flex items-start gap-1.5 rounded-lg bg-status-failed/10 p-2.5 text-xs text-status-failed">
               <CircleAlert className="mt-0.5 size-4 shrink-0" /> {req.blockReason}
             </p>
           )}
@@ -103,15 +115,17 @@ export function TicketDetail({
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <span className="text-muted-foreground">命中可复用技能：</span>
               {(req.matchedSkills ?? []).map((name) => (
-                <Badge key={name} className="gap-1"><Sparkles className="size-3" />{name}</Badge>
+                <span key={name} className="inline-flex items-center gap-1 rounded-full bg-status-done/10 px-2 py-0.5 text-[11px] text-status-done">
+                  <Sparkles className="size-3" />{name}
+                </span>
               ))}
             </div>
           )}
         </section>
 
-        <section className={`${panel} space-y-3 p-4`} aria-label="环境与发布进度">
+        <section className="space-y-3 rounded-xl border bg-card p-5" aria-label="环境与发布进度">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="font-medium">环境与发布</div>
+            <div className="text-sm font-medium">环境与发布</div>
             <span className="text-xs text-muted-foreground">
               {req.session ? `Git 沙箱 · ${req.session.sandbox || req.session.branch}` : '云盘工作区（无需 Git）'}
             </span>
@@ -125,60 +139,59 @@ export function TicketDetail({
                 <li
                   key={step.id}
                   aria-current={current ? 'step' : undefined}
-                  className={`rounded-lg border p-2.5 ${
-                    current ? 'border-primary bg-primary/5'
-                      : reached ? 'bg-muted/40' : 'opacity-60'
+                  className={`rounded-lg border px-3 py-2.5 transition-colors ${
+                    current ? 'border-primary/60 bg-primary/[0.04]'
+                      : reached ? 'bg-muted/40' : 'opacity-55'
                   }`}
                 >
                   <div className="flex items-center gap-1.5 text-xs font-medium">
                     <span className={`flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] ${
                       current ? 'bg-primary text-primary-foreground'
-                        : reached ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-muted text-muted-foreground'
+                        : reached ? 'bg-status-done/15 text-status-done' : 'bg-muted text-muted-foreground'
                     }`}>
-                      {index + 1}
+                      {reached && !current ? '✓' : index + 1}
                     </span>
-                    {step.label}
+                    <span>{step.label}</span>
                   </div>
-                  <div className="mt-1 text-[11px] text-muted-foreground">{step.hint}</div>
+                  <div className="mt-1 pl-5 text-[11px] leading-4 text-muted-foreground">{step.hint}</div>
                 </li>
               );
             })}
           </ol>
-          <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+          <p className="rounded-lg bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
             {lifecycleNote(req.status, !!req.session)}
           </p>
           {req.status === 'needs_human' && (
-            <p role="alert" className="flex items-start gap-1.5 rounded-lg bg-red-500/10 p-2.5 text-xs text-red-700 dark:text-red-300">
+            <p role="alert" className="flex items-start gap-1.5 rounded-lg bg-status-failed/10 p-2.5 text-xs text-status-failed">
               <CircleAlert className="mt-0.5 size-4 shrink-0" /> 当前停留在沙箱阶段，需要人工处理后才能继续流转。
             </p>
           )}
         </section>
 
-        <section className={`${panel} space-y-3 p-4`} aria-label="交互记录">
-          <div className="flex items-center gap-1.5 font-medium">
-            <MessageSquareText className="size-4 text-primary" /> 交互记录（{timeline.length}）
+        <section className="space-y-3 rounded-xl border bg-card p-5" aria-label="交互记录">
+          <div className="flex items-center gap-1.5 text-sm font-medium">
+            <MessageSquareText className="size-4 text-muted-foreground" />
+            <span>交互记录（{timeline.length}）</span>
           </div>
           {timeline.length === 0 ? (
-            <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+            <p className="rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground">
               暂无交互记录，接单后会记录每一步动作。
             </p>
           ) : (
-            <ol className="relative ml-1 space-y-3 border-l pl-4">
+            <ol className="relative ml-1 space-y-4 border-l pl-5">
               {timeline.map((event, index) => (
                 <li key={`${event.at}-${index}`} className="relative text-xs">
-                  <span className={`absolute top-1.5 -left-[1.32rem] size-2 rounded-full border-2 border-background ${
-                    ['done', 'merged', 'delivered'].includes(event.action) ? 'bg-emerald-500'
-                      : ['needs_human', 'self-heal-failed'].includes(event.action) ? 'bg-red-500'
-                        : ['self-heal', 'verifying'].includes(event.action) ? 'bg-amber-500' : 'bg-primary'
-                  }`} />
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <span className={`absolute top-1.5 -left-[1.6rem] size-2.5 rounded-full ring-4 ring-card ${timelineDot(event.action)}`} />
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className={`font-medium ${timelineTone(event.action)}`}>
                       {timelineActionLabels[event.action] ?? event.action}
                     </span>
-                    <Badge variant="outline" className="text-[10px]">{event.actor || '系统'}</Badge>
-                    <span className="ml-auto tabular-nums text-muted-foreground">{formatTime(event.at)}</span>
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{event.actor || '系统'}</span>
+                    <span className="ml-auto text-[11px] tabular-nums text-muted-foreground">{formatTime(event.at)}</span>
                   </div>
-                  {event.detail && <div className="mt-0.5 whitespace-pre-wrap break-words text-muted-foreground">{event.detail}</div>}
+                  {event.detail && (
+                    <div className="mt-1 leading-relaxed whitespace-pre-wrap break-words text-muted-foreground">{event.detail}</div>
+                  )}
                 </li>
               ))}
             </ol>
@@ -186,16 +199,16 @@ export function TicketDetail({
         </section>
 
         {(req.plan ?? []).length > 0 && (
-          <section className={`${panel} space-y-3 p-4`}>
-            <div className="font-medium">角色任务拆解（{req.plan.length} 步）</div>
+          <section className="space-y-3 rounded-xl border bg-card p-5">
+            <div className="text-sm font-medium">角色任务拆解（{req.plan.length} 步）</div>
             <ol className="space-y-2">
               {(req.plan ?? []).map((step) => (
                 <li key={step.step} className="rounded-lg border p-3 text-xs">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="outline">#{step.step}</Badge>
+                    <span className="flex size-5 items-center justify-center rounded-full bg-muted text-[10px] tabular-nums text-muted-foreground">{step.step}</span>
                     <span className="font-medium">{step.role}</span>
-                    <span>· {step.title}</span>
-                    {step.skillName && <Badge variant="secondary">{step.skillName}</Badge>}
+                    <span className="text-muted-foreground">· {step.title}</span>
+                    {step.skillName && <Badge variant="secondary" className="text-[10px]">{step.skillName}</Badge>}
                   </div>
                   {(step.acceptance ?? []).length > 0 && (
                     <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-muted-foreground">
@@ -209,23 +222,23 @@ export function TicketDetail({
         )}
 
         {req.runs.length > 0 && (
-          <section className={`${panel} space-y-3 p-4`}>
-            <div className="font-medium">执行 / 回归 / 自修记录（{req.runs.length}）</div>
+          <section className="space-y-3 rounded-xl border bg-card p-5">
+            <div className="text-sm font-medium">执行 / 回归 / 自修记录（{req.runs.length}）</div>
             <div className="space-y-2">
               {(req.runs ?? []).map((run, i) => (
                 <div key={i} className="rounded-lg border p-3 text-xs">
                   <div className="flex items-center gap-2">
-                    {run.status === 'healed' ? <Wrench className="size-3.5 text-amber-600" />
-                      : run.status === 'ok' ? <CheckCircle2 className="size-3.5 text-emerald-600" />
-                        : <CircleAlert className="size-3.5 text-red-600" />}
+                    {run.status === 'healed' ? <Wrench className="size-3.5 text-status-waiting" />
+                      : run.status === 'ok' ? <CheckCircle2 className="size-3.5 text-status-done" />
+                        : <CircleAlert className="size-3.5 text-status-failed" />}
                     <span className="font-medium">{run.stage}</span>
-                    <Badge variant="outline">{run.status}</Badge>
-                    <span className="ml-auto text-muted-foreground">{formatTime(run.at)}</span>
+                    <Badge variant="outline" className="text-[10px]">{run.status}</Badge>
+                    <span className="ml-auto text-[11px] tabular-nums text-muted-foreground">{formatTime(run.at)}</span>
                   </div>
-                  {run.fix && <div className="mt-1 text-amber-700 dark:text-amber-300">自修：{run.fix}</div>}
+                  {run.fix && <div className="mt-1 text-status-waiting">自修：{run.fix}</div>}
                   <ul className="mt-1.5 space-y-0.5 pl-1">
                     {(run.checks ?? []).map((c) => (
-                      <li key={c.name} className={c.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-700 dark:text-red-300'}>
+                      <li key={c.name} className={c.ok ? 'text-status-done' : 'text-status-failed'}>
                         {c.ok ? '✓' : '✗'} {c.name}
                         {c.detail && <span className="ml-1 text-muted-foreground">（{c.detail}）</span>}
                       </li>
@@ -239,9 +252,9 @@ export function TicketDetail({
       </div>
 
       {/* 侧栏：操作、属性、运行会话与验收反馈 */}
-      <aside className="space-y-4">
-        <section className={`${panel} space-y-2 p-4`} aria-label="工单操作">
-          <div className="font-medium">操作</div>
+      <aside className="space-y-4 xl:sticky xl:top-4 xl:self-start">
+        <section className="space-y-2.5 rounded-xl border bg-card p-4" aria-label="工单操作">
+          <div className="text-xs font-semibold text-muted-foreground">操作</div>
           {open ? (
             <>
               <Button size="sm" className="w-full" disabled={busy} onClick={onRun}>
@@ -250,31 +263,31 @@ export function TicketDetail({
               <Button size="sm" variant="outline" className="w-full" disabled={busy} onClick={onStep}>
                 {nextActionLabel(req.status)}
               </Button>
-              <p className="text-xs text-muted-foreground">
-                流程：云盘基线 → 获取环境到沙箱开发 → 沙箱测试 → 发布 UAT → 验收沉淀；检查失败自动自修，最多 2 次，耗尽转人工。
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                云盘基线 → 获取环境到沙箱开发 → 沙箱测试 → 发布 UAT → 验收沉淀；失败自动自修（最多 2 次），耗尽转人工。
               </p>
             </>
           ) : (
-            <p className="text-xs text-muted-foreground">
-              {req.status === 'done' ? '工单已沉淀，可提交验收反馈来继续优化技能。' : '已达自修上限，等待人工处理。'}
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {req.status === 'done' ? '工单已验收沉淀，可提交验收反馈继续优化技能。' : '已达自修上限，等待人工处理。'}
             </p>
           )}
         </section>
 
-        <section className={`${panel} space-y-2 p-4`} aria-label="工单属性">
-          <div className="font-medium">属性</div>
+        <section className="space-y-2 rounded-xl border bg-card p-4" aria-label="工单属性">
+          <div className="text-xs font-semibold text-muted-foreground">属性</div>
           <dl className="space-y-2 text-xs">
             <div className="flex items-center justify-between gap-2">
               <dt className="text-muted-foreground">状态</dt>
-              <dd><span className={`rounded-md px-1.5 py-0.5 ${statusTone(req.status)}`}>{statusLabels[req.status]}</span></dd>
+              <dd><StatusPill status={req.status} label={statusLabels[req.status]} /></dd>
             </div>
             <div className="flex items-center justify-between gap-2">
               <dt className="text-muted-foreground">优先级</dt>
-              <dd>{req.priority}</dd>
+              <dd className="font-mono">{req.priority}</dd>
             </div>
             <div className="flex items-center justify-between gap-2">
               <dt className="text-muted-foreground">来源</dt>
-              <dd>{sourceLabels[req.source] ?? req.source}{req.from ? ` · ${req.from}` : ''}</dd>
+              <dd className="text-right">{sourceLabels[req.source] ?? req.source}{req.from ? ` · ${req.from}` : ''}</dd>
             </div>
             <div className="flex items-center justify-between gap-2">
               <dt className="text-muted-foreground">自修次数</dt>
@@ -282,65 +295,67 @@ export function TicketDetail({
             </div>
             <div className="flex items-start justify-between gap-2">
               <dt className="text-muted-foreground">编号</dt>
-              <dd className="break-all font-mono text-[11px]">{req.id}</dd>
+              <dd className="break-all text-right font-mono text-[11px]">{req.id}</dd>
             </div>
             {(req.tags ?? []).length > 0 && (
-              <div className="space-y-1">
+              <div className="space-y-1 pt-0.5">
                 <dt className="text-muted-foreground">标签</dt>
                 <dd className="flex flex-wrap gap-1">
-                  {(req.tags ?? []).map((t) => <Badge key={t} variant="outline" className="text-[10px]">{t}</Badge>)}
+                  {(req.tags ?? []).map((t) => (
+                    <span key={t} className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{t}</span>
+                  ))}
                 </dd>
               </div>
             )}
           </dl>
         </section>
 
-        <section className={`${panel} space-y-2 p-4`} aria-label="运行会话">
-          <div className="flex items-center gap-1.5 font-medium">
-            <GitBranch className="size-4 text-primary" /> 运行会话
+        <section className="space-y-2.5 rounded-xl border bg-card p-4" aria-label="运行会话">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+            <GitBranch className="size-3.5" /> 运行会话
           </div>
           {req.session ? (
             <dl className="space-y-2 text-xs">
-              <div className="space-y-0.5">
+              <div className="flex items-start justify-between gap-2">
                 <dt className="text-muted-foreground">分支</dt>
-                <dd className="break-all font-mono">{req.session.branch || '—'}</dd>
+                <dd className="break-all text-right font-mono">{req.session.branch || '—'}</dd>
               </div>
-              <div className="space-y-0.5">
+              <div className="flex items-start justify-between gap-2">
                 <dt className="text-muted-foreground">沙箱会话</dt>
-                <dd className="break-all font-mono">{req.session.sandbox || req.session.id || '—'}</dd>
+                <dd className="break-all text-right font-mono">{req.session.sandbox || req.session.id || '—'}</dd>
               </div>
               {req.session.head && (
-                <div className="space-y-0.5">
+                <div className="flex items-start justify-between gap-2">
                   <dt className="text-muted-foreground">当前提交</dt>
-                  <dd className="break-all font-mono">{req.session.head}</dd>
+                  <dd className="break-all text-right font-mono">{req.session.head}</dd>
                 </div>
               )}
               {req.session.baseSha && (
-                <div className="space-y-0.5">
+                <div className="flex items-start justify-between gap-2">
                   <dt className="text-muted-foreground">基线提交</dt>
-                  <dd className="break-all font-mono">{req.session.baseSha}</dd>
+                  <dd className="break-all text-right font-mono">{req.session.baseSha}</dd>
                 </div>
               )}
               {req.session.processId && (
-                <div className="space-y-0.5">
+                <div className="flex items-start justify-between gap-2">
                   <dt className="text-muted-foreground">进程标识</dt>
-                  <dd className="break-all font-mono">{req.session.processId} · 代次 {req.session.generation ?? 0}</dd>
+                  <dd className="break-all text-right font-mono">{req.session.processId} · 代次 {req.session.generation ?? 0}</dd>
                 </div>
               )}
             </dl>
           ) : (
-            <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+            <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
               <Activity className="mt-0.5 size-3.5 shrink-0" />
-              尚未打开执行会话（内置工作区模式下不会创建分支与沙箱）。
+              尚未打开执行会话（云盘工作区模式不会创建 Git 分支与沙箱）。
             </p>
           )}
         </section>
 
         {req.status === 'done' && (
-          <form onSubmit={submitFeedback} className={`${panel} space-y-3 p-4`} aria-label="验收反馈">
-            <div>
-              <div className="font-medium">验收反馈</div>
-              <p className="text-xs text-muted-foreground">
+          <form onSubmit={submitFeedback} className="space-y-3 rounded-xl border bg-card p-4" aria-label="验收反馈">
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-muted-foreground">验收反馈</div>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
                 评分 ≤ 3 或填写纠正意见时，会把教训回写到「{req.skillName}」的 SKILL.md 并递增版本。
               </p>
             </div>
@@ -369,8 +384,9 @@ export function TicketDetail({
               aria-label="纠正或评价"
               placeholder="例如：错误提示应定位到具体字段"
               rows={2}
+              className="text-xs"
             />
-            {validation && <p role="alert" className="text-xs text-destructive">{validation}</p>}
+            {validation && <p role="alert" className="text-xs text-status-failed">{validation}</p>}
             <Button type="submit" size="sm" className="w-full" disabled={feedbackBusy}>
               {feedbackBusy ? <LoaderCircle className="animate-spin" /> : null} 提交反馈
             </Button>
