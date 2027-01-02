@@ -97,6 +97,7 @@ export interface SoloSkill {
   version: number;
   path: string;
   description: string;
+  cue?: string;
   tags: string[];
   steps: string[];
   lessons: string[];
@@ -119,6 +120,55 @@ export interface SoloLearning {
 export interface WorkspaceFile {
   path: string;
   content: string;
+  updatedAt: string;
+}
+
+/** 技能精炼实验（§13）：proposed → probing → awaiting_review → adopted | rejected。 */
+export type RefineStatus = 'proposed' | 'probing' | 'awaiting_review' | 'adopted' | 'rejected' | 'failed';
+
+export interface RefineEdit {
+  skillName?: string;
+  lesson: string;
+  cue?: string;
+  description?: string;
+  confidence?: string;
+  source?: string;
+}
+
+export interface RefineOutcome {
+  status: string;
+  healAttempts: number;
+  merged: boolean;
+  checksPassed: number;
+  checksTotal: number;
+}
+
+export interface RefineEvidence {
+  base?: RefineOutcome | null;
+  probe?: RefineOutcome | null;
+  verdict?: string;
+  note?: string;
+}
+
+export interface RefineReview {
+  approved: boolean;
+  by: string;
+  comment?: string;
+  at: string;
+}
+
+export interface RefineExperiment {
+  id: string;
+  skillName: string;
+  baseRequirementId: string;
+  probeBaseId?: string;
+  probeEditId?: string;
+  status: RefineStatus;
+  edit?: RefineEdit;
+  evidence?: RefineEvidence;
+  review?: RefineReview;
+  note?: string;
+  createdAt: string;
   updatedAt: string;
 }
 
@@ -211,6 +261,42 @@ export const statusLabels: Record<RequirementStatus, string> = {
   needs_human: '待人工',
 };
 
+export const refineStatusLabels: Record<RefineStatus, string> = {
+  proposed: '待提案',
+  probing: '探针对比中',
+  awaiting_review: '待人工审核',
+  adopted: '已采纳',
+  rejected: '已驳回',
+  failed: '失败',
+};
+
+export const refineVerdictLabels: Record<string, string> = {
+  improved: '优于基线',
+  equal: '与基线持平',
+  worse: '差于基线',
+};
+
+export const timelineActionLabels: Record<string, string> = {
+  intake: '接入工单',
+  planned: '自动拆解',
+  working: '开发实现',
+  verifying: '回归验证',
+  'self-heal': '自查自修',
+  'self-heal-failed': '自修失败',
+  delivered: '交付',
+  merged: '合回基线',
+  done: '技能沉淀',
+  needs_human: '转人工处理',
+  feedback: '验收反馈',
+  'exec-open': '打开执行会话',
+  'harness-run': 'Harness 执行',
+  'refine-start': '创建精炼实验',
+  'refine-proposal': '提交候选编辑',
+  'refine-probe': '开启探针',
+  'refine-evaluate': '评估探针证据',
+  'refine-review': '审核精炼实验',
+};
+
 export const sourceLabels: Record<string, string> = {
   dashboard: 'Dashboard',
   im: 'IM 消息',
@@ -278,6 +364,18 @@ export const soloDevApi = {
   config: () => soloRequest<SoloConfigView>('config'),
   saveConfig: (input: SoloConfigInput) =>
     soloRequest<SoloConfigView>('config', { method: 'PUT', body: JSON.stringify(input) }),
+  refineList: async (project?: string) =>
+    (await soloRequest<{ experiments: RefineExperiment[] }>(scoped('refine', project))).experiments,
+  refine: (id: string, project?: string) =>
+    soloRequest<RefineExperiment>(scoped('refine/' + encodeURIComponent(id), project)),
+  startRefine: (body: { requirementId: string; skillName?: string }, project?: string) =>
+    post<RefineExperiment>(scoped('refine', project), body),
+  refineProposal: (id: string, body: RefineEdit, project?: string) =>
+    post<RefineExperiment>(scoped('refine/' + encodeURIComponent(id) + '/proposal', project), body),
+  refineProbe: (id: string, project?: string) =>
+    post<RefineExperiment>(scoped('refine/' + encodeURIComponent(id) + '/probe', project)),
+  refineReview: (id: string, body: { approve: boolean; comment?: string }, project?: string) =>
+    post<RefineExperiment>(scoped('refine/' + encodeURIComponent(id) + '/review', project), body),
 };
 
 export const soloDevError = (err: unknown) => (err instanceof Error ? err.message : '操作失败，请重试');

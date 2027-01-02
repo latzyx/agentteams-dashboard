@@ -39,7 +39,7 @@ const operations: Record<string, RegExp> = {
       '\/agents|tasks\/' +
       taskID +
       '\/git\/(status|diff)|solo-dev\/config|solo-dev\/projects|' + soloBase +
-      '(overview|requirements|skills|learning|workspace|binding)|solo-dev\/(projects\/' + soloProject + '\/)?requirements\/' +
+      '(overview|requirements|skills|learning|workspace|binding|refine(\/' + taskID + ')?)|solo-dev\/(projects\/' + soloProject + '\/)?requirements\/' +
       taskID +
       '|sync-sources|sync-sources\/' +
       syncSourceID +
@@ -52,7 +52,7 @@ const operations: Record<string, RegExp> = {
       syncSourceID +
       '\/(sync|preview)|tasks\/' +
       taskID +
-      '\/git\/(prepare|commit)|' + soloBase + '(requirements|intake|demo|binding)|solo-dev\/(projects\/' +
+      '\/git\/(prepare|commit)|' + soloBase + '(requirements|intake|demo|binding|refine)|' + soloBase + 'refine\/' + taskID + '\/(proposal|probe|review)|solo-dev\/(projects\/' +
       soloProject +
       '\/)?requirements\/' +
       taskID +

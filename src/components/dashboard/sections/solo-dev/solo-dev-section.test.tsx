@@ -33,6 +33,17 @@ const configView = {
 let configPayload: Record<string, unknown> = {};
 let configPutStatus = 200;
 
+type MockRefine = {
+  id: string; skillName: string; baseRequirementId: string; status: string;
+  createdAt: string; updatedAt: string;
+  edit?: Record<string, unknown>;
+  evidence?: Record<string, unknown>;
+  review?: Record<string, unknown>;
+  probeBaseId?: string; probeEditId?: string; note?: string;
+};
+let refineStore: MockRefine[] = [];
+let bindingExecution: Record<string, unknown> | null = null;
+
 const req = {
   id: 'req-1', title: '为表单增加必填项校验', body: '提交时校验', source: 'demo',
   tags: ['表单', '校验'], priority: 'P0', status: 'done',
@@ -46,6 +57,12 @@ function mockApi() {
   calls.length = 0;
   configPayload = { ...configView };
   configPutStatus = 200;
+  refineStore = [];
+  bindingExecution = {
+    layer: 'git-sandbox',
+    source: { kind: 'remote', url: 'https://git.local/demo.git' },
+    baseBranch: 'main',
+  };
   vi.stubGlobal('fetch', vi.fn(async (input: string, options: RequestInit = {}) => {
     const call: Call = {
       url: String(input), method: options.method ?? 'GET',
@@ -62,7 +79,7 @@ function mockApi() {
     }
     if (call.method === 'GET' && path.includes('/requirements')) return Response.json({ requirements: [req] });
     if (call.method === 'GET' && path.includes('/skills')) {
-      return Response.json({ skills: [{ name: 'solo-form-validation', version: 2, path: 'teams/solo-dev-team/skills/solo-form-validation/SKILL.md', description: '校验流程', tags: ['表单'], steps: ['实现校验'], lessons: ['提示定位到字段'], reuseCount: 0, createdAt: req.createdAt, updatedAt: req.updatedAt }] });
+      return Response.json({ skills: [{ name: 'solo-form-validation', version: 2, path: 'teams/solo-dev-team/skills/solo-form-validation/SKILL.md', description: '校验流程', cue: '表单校验场景', tags: ['表单'], steps: ['实现校验'], lessons: ['提示定位到字段'], reuseCount: 0, createdAt: req.createdAt, updatedAt: req.updatedAt }] });
     }
     if (call.method === 'GET' && path.includes('/learning')) return Response.json({ learning: [] });
     if (call.method === 'GET' && path.includes('/workspace')) return Response.json({ files: [] });
@@ -71,11 +88,41 @@ function mockApi() {
         const body = (call.body ?? {}) as { repo?: unknown; baseBranch?: string };
         return Response.json({ execution: { layer: 'git-sandbox', source: body.repo, baseBranch: body.baseBranch } });
       }
-      return Response.json({
-        execution: path.includes('/projects/web/')
-          ? null
-          : { layer: 'git-sandbox', source: { kind: 'remote', url: 'https://git.local/demo.git' }, baseBranch: 'main' },
-      });
+      return Response.json({ execution: path.includes('/projects/') ? null : bindingExecution });
+    }
+    if (path.includes('/refine')) {
+      const actionMatch = path.match(/\/refine\/([^/]+)\/(proposal|probe|review)\/?$/);
+      if (actionMatch) {
+        const exp = refineStore.find((e) => e.id === actionMatch[1]);
+        if (exp && actionMatch[2] === 'proposal') {
+          exp.edit = { skillName: exp.skillName, ...(call.body as Record<string, unknown>) };
+        }
+        if (exp && actionMatch[2] === 'probe') {
+          exp.status = 'awaiting_review';
+          exp.probeBaseId = 'req-probe-base';
+          exp.probeEditId = 'req-probe-edit';
+          exp.evidence = {
+            base: { status: 'done', healAttempts: 0, merged: true, checksPassed: 3, checksTotal: 3 },
+            probe: { status: 'done', healAttempts: 0, merged: true, checksPassed: 4, checksTotal: 4 },
+            verdict: 'improved', note: '探针完成',
+          };
+        }
+        if (exp && actionMatch[2] === 'review') {
+          const body = (call.body ?? {}) as { approve?: boolean; comment?: string };
+          exp.status = body.approve ? 'adopted' : 'rejected';
+          exp.review = { approved: !!body.approve, by: 'admin', comment: body.comment, at: req.updatedAt };
+        }
+        return Response.json(exp ?? {});
+      }
+      if (call.method === 'GET') return Response.json({ experiments: refineStore });
+      const body = (call.body ?? {}) as { requirementId: string; skillName?: string };
+      const exp: MockRefine = {
+        id: 'refine-1', skillName: body.skillName || 'solo-form-validation',
+        baseRequirementId: body.requirementId, status: 'proposed',
+        createdAt: req.createdAt, updatedAt: req.updatedAt,
+      };
+      refineStore.unshift(exp);
+      return Response.json(exp);
     }
     if (call.method === 'POST' && path.includes('/feedback')) return Response.json({ id: 'learn-1', requirementId: 'req-1', skillName: 'solo-form-validation', kind: 'feedback', rating: 2, summary: '修正提示', appliedToSkill: true, at: req.updatedAt });
     if (call.method === 'POST' && path.includes('/intake')) return Response.json({ ...req, id: 'req-2', source: 'im', status: 'planned' });
@@ -109,54 +156,106 @@ function view() {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('一人开发团队页面', () => {
-  it('展示闭环统计与需求详情，并能提交学习反馈', async () => {
+  it('展示系统分组与工单清单，点进工单可提交学习反馈', async () => {
     mockApi();
     view();
-    await screen.findByText('工单清单 (1)');
+    expect(await screen.findByText('工单清单 (1)')).toBeInTheDocument();
+    expect(screen.getByText('solo-form-validation')).toBeInTheDocument();
+    expect(screen.getByText(/表单校验场景/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '工单 为表单增加必填项校验' }));
     expect(await screen.findByRole('heading', { name: '为表单增加必填项校验' })).toBeInTheDocument();
-    expect(screen.getByText('交互记录（1）')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('满意度评分'), { target: { value: '2' } });
+    // 低分必须写纠正意见
+    fireEvent.click(screen.getByRole('radio', { name: '2 分' }));
+    fireEvent.click(screen.getByRole('button', { name: '提交反馈' }));
+    expect(await screen.findByText(/评分 ≤ 3 时请填写纠正意见/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'POST' && c.url.includes('/feedback'))).toBe(false);
+
     fireEvent.change(screen.getByLabelText('纠正或评价'), { target: { value: '修正：提示要定位到字段' } });
     fireEvent.click(screen.getByRole('button', { name: '提交反馈' }));
-    await waitFor(() => expect(calls.some(c => c.method === 'POST' && c.url.includes('/feedback'))).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.includes('/feedback'))).toBe(true));
   });
 
-  it('支持技能沉淀与 IM 文本接单', async () => {
+  it('工单清单支持搜索与状态筛选', async () => {
     mockApi();
     view();
     await screen.findByText('工单清单 (1)');
+    fireEvent.change(screen.getByLabelText('搜索工单'), { target: { value: '不存在的关键字' } });
+    expect(screen.getByText('没有符合当前搜索 / 筛选条件的工单。')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+    expect(screen.getByRole('button', { name: '工单 为表单增加必填项校验' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /待人工 0/ }));
+    expect(screen.getByText('没有符合当前搜索 / 筛选条件的工单。')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /已沉淀 1/ }));
+    expect(screen.getByRole('button', { name: '工单 为表单增加必填项校验' })).toBeInTheDocument();
+  });
+
+  it('通过对话框提交新工单', async () => {
+    mockApi();
+    view();
+    await screen.findByText('工单清单 (1)');
+    fireEvent.click(screen.getByRole('button', { name: /提交工单/ }));
+    fireEvent.change(await screen.findByLabelText('工单标题'), { target: { value: '为列表增加筛选' } });
+    fireEvent.change(screen.getByLabelText('工单标签'), { target: { value: '列表, 筛选' } });
+    fireEvent.click(screen.getByRole('button', { name: /接单拆解/ }));
+    await waitFor(() => {
+      const post = calls.find((c) => c.method === 'POST' && /\/solo-dev\/requirements\/?$/.test(c.url));
+      expect(post?.body).toMatchObject({
+        title: '为列表增加筛选', priority: 'P1', tags: ['列表', '筛选'],
+      });
+    });
+  });
+
+  it('技能沉淀、自我学习与 IM 文本接单分组展示', async () => {
+    mockApi();
+    view();
     expect(await screen.findByText('solo-form-validation')).toBeInTheDocument();
     expect(screen.getByText(/提示定位到字段/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('IM 消息内容'), { target: { value: '请为表单增加校验提示' } });
-    fireEvent.click(screen.getByRole('button', { name: '从 IM 文本生成需求' }));
-    await waitFor(() => expect(calls.some(c => c.method === 'POST' && c.url.includes('/intake'))).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: /从 IM 文本生成需求/ }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.includes('/intake'))).toBe(true));
   });
 
-  it('多项目：切换器列出项目，切换后按路径寻址整页刷新', async () => {
+  it('多系统：系统列表切换后按路径寻址整页刷新', async () => {
     mockApi();
     view();
-    // 默认系统走旧路径，不带 /projects/；系统列表列出默认系统与已有项目
-    await screen.findAllByText('为表单增加必填项校验');
-    expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/overview/'))).toBe(true);
-    // 命名项目寻址不应出现在默认页（/solo-dev/projects/ 仅为项目列表本身）
-    expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/'))).toBe(false);
+    await screen.findByText('工单清单 (1)');
+    expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/overview/'))).toBe(true);
+    expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/'))).toBe(false);
 
     expect(screen.getByRole('button', { name: '系统 默认系统' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '系统 web' }));
     await waitFor(() =>
-      expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/overview/'))).toBe(true),
+      expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/overview/'))).toBe(true),
     );
-    expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/requirements/'))).toBe(true);
-    expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/skills/'))).toBe(true);
-    expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/binding/'))).toBe(true);
+    expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/requirements/'))).toBe(true);
+    expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/skills/'))).toBe(true);
+    expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/binding/'))).toBe(true);
+    expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/refine/'))).toBe(true);
+  });
+
+  it('新建系统：提交首条工单自动建档，非法系统名不发请求', async () => {
+    mockApi();
+    view();
+    await screen.findByText('工单清单 (1)');
+    fireEvent.click(screen.getByRole('button', { name: /新建系统/ }));
+    fireEvent.change(screen.getByLabelText('系统名称'), { target: { value: 'DEMO' } });
+    fireEvent.change(screen.getByLabelText('工单标题'), { target: { value: '为示例系统增加健康检查页' } });
+    fireEvent.click(screen.getByRole('button', { name: /创建系统并接入工单/ }));
+    expect(await screen.findByText(/系统名不合法/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+
+    fireEvent.change(screen.getByLabelText('系统名称'), { target: { value: 'demo-app' } });
+    fireEvent.click(screen.getByRole('button', { name: /创建系统并接入工单/ }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'POST' && c.url.includes('/solo-dev/projects/demo-app/requirements/'))).toBe(true),
+    );
   });
 
   it('工单清单为列表，点击进入详情查看交互记录并可返回', async () => {
     mockApi();
     view();
     const row = await screen.findByRole('button', { name: '工单 为表单增加必填项校验' });
-    expect(screen.getByText('工单清单 (1)')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '为表单增加必填项校验' })).not.toBeInTheDocument();
     fireEvent.click(row);
     expect(await screen.findByRole('heading', { name: '为表单增加必填项校验' })).toBeInTheDocument();
@@ -173,41 +272,69 @@ describe('一人开发团队页面', () => {
     view();
     expect(await screen.findByText(/运行环境与 Git 仓库（默认系统）/)).toBeInTheDocument();
     expect(await screen.findByText(/https:\/\/git.local\/demo.git/)).toBeInTheDocument();
-    expect(screen.getByText('基线分支')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /修改仓库绑定/ }));
     fireEvent.change(screen.getByLabelText('仓库地址'), { target: { value: 'https://git.local/new.git' } });
     fireEvent.change(screen.getByLabelText('基线分支'), { target: { value: 'develop' } });
     fireEvent.click(screen.getByRole('button', { name: /保存绑定/ }));
     await waitFor(() => {
-      const post = calls.find(c => c.method === 'POST' && c.url.includes('/solo-dev/binding'));
+      const post = calls.find((c) => c.method === 'POST' && c.url.includes('/solo-dev/binding'));
       expect(post?.body).toEqual({ repo: { kind: 'remote', url: 'https://git.local/new.git' }, baseBranch: 'develop' });
     });
   });
 
+  it('运行环境：全局未启用 git-sandbox 时提示并可跳到运行配置，零值时间不显示', async () => {
+    mockApi();
+    bindingExecution = null;
+    configPayload = {
+      ...configView,
+      config: {},
+      effective: {
+        ...configView.effective,
+        execLayer: 'embedded',
+        execRoot: '',
+        warnings: [],
+      },
+    };
+    view();
+    expect((await screen.findAllByText(/未绑定独立仓库/)).length).toBeGreaterThan(0);
+    expect(await screen.findByText(/独立仓库绑定需要 git-sandbox 执行层/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /前往运行配置（全局）/ }));
+    expect(await screen.findByText('尚未在后台保存过配置')).toBeInTheDocument();
+    expect(screen.getByText('当前生效值（全局，对所有系统生效）')).toBeInTheDocument();
+  });
 
-  it('多项目：作为新项目提交首条需求自动建档，非法项目名不发请求', async () => {
+  it('技能精炼实验：创建、提交候选编辑、跑探针、人工采纳', async () => {
     mockApi();
     view();
-    await screen.findAllByText('为表单增加必填项校验');
+    expect(await screen.findByText('技能精炼实验（0）')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('精炼基线工单')).not.toBeDisabled());
+    fireEvent.change(screen.getByLabelText('精炼基线工单'), { target: { value: 'req-1' } });
+    fireEvent.click(screen.getByRole('button', { name: /创建精炼实验/ }));
+    await waitFor(() => {
+      const post = calls.find((c) => c.method === 'POST' && /\/solo-dev\/refine\/?$/.test(c.url));
+      expect(post?.body).toEqual({ requirementId: 'req-1', skillName: 'solo-form-validation' });
+    });
+    expect(await screen.findByText('refine-1')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('候选经验教训'), { target: { value: '错误提示应定位到具体字段' } });
+    fireEvent.click(screen.getByRole('button', { name: /提交候选编辑/ }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.includes('/refine/refine-1/proposal'))).toBe(true));
 
-    fireEvent.click(screen.getByRole('button', { name: /新建系统/ }));
-    fireEvent.change(screen.getByLabelText('系统名称'), { target: { value: 'DEMO' } });
-    fireEvent.change(screen.getByLabelText('工单标题'), { target: { value: '为示例系统增加健康检查页' } });
-    fireEvent.click(screen.getByRole('button', { name: /创建系统并接入工单/ }));
-    // 客户端先按 ^[a-z][a-z0-9-]{2,63}$ 校验，不合法不发请求
-    expect(calls.some(c => c.method === 'POST')).toBe(false);
-
-    fireEvent.change(screen.getByLabelText('系统名称'), { target: { value: 'demo-app' } });
-    fireEvent.click(screen.getByRole('button', { name: /创建系统并接入工单/ }));
-    await waitFor(() =>
-      expect(calls.some(c => c.method === 'POST' && c.url.includes('/solo-dev/projects/demo-app/requirements/'))).toBe(true),
-    );
+    fireEvent.click(await screen.findByRole('button', { name: /运行探针对比/ }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.includes('/refine/refine-1/probe'))).toBe(true));
+    expect(await screen.findByText('优于基线')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('审核意见'), { target: { value: '证据充分，采纳' } });
+    fireEvent.click(screen.getByRole('button', { name: /采纳并回写技能/ }));
+    await waitFor(() => {
+      const post = calls.find((c) => c.method === 'POST' && c.url.includes('/refine/refine-1/review'));
+      expect(post?.body).toEqual({ approve: true, comment: '证据充分，采纳' });
+    });
+    expect((await screen.findAllByText('已采纳')).length).toBeGreaterThan(0);
   });
 
   it('运行配置：展示生效来源与环境变量名，保存后 PUT 五字段并刷新视图', async () => {
     mockApi();
     view();
-    await screen.findAllByText('为表单增加必填项校验');
+    await screen.findByText('工单清单 (1)');
     fireEvent.mouseDown(screen.getByRole('tab', { name: '运行配置（全局）' }), { button: 0 });
     expect(await screen.findByText('C:/solodev-rt')).toBeInTheDocument();
     expect(screen.getAllByText('后台已配置').length).toBeGreaterThan(0);
@@ -215,13 +342,16 @@ describe('一人开发团队页面', () => {
     expect(screen.getByLabelText('执行层')).toHaveValue('git-sandbox');
     expect(screen.getByLabelText('运行时')).toHaveValue('builtin');
     expect(screen.getByLabelText('git-sandbox 根目录')).toHaveValue('C:/solodev-rt');
-    expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/config'))).toBe(true);
+    expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/config'))).toBe(true);
+    // 未修改时保存按钮禁用
+    expect(screen.getByRole('button', { name: /保存并热生效/ })).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText('执行层'), { target: { value: 'embedded' } });
     fireEvent.change(screen.getByLabelText('技能精炼提案器'), { target: { value: 'heuristic' } });
+    expect(screen.getByText('有未保存修改')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /保存并热生效/ }));
     await waitFor(() => {
-      const put = calls.find(c => c.method === 'PUT' && c.url.includes('/solo-dev/config'));
+      const put = calls.find((c) => c.method === 'PUT' && c.url.includes('/solo-dev/config'));
       expect(put?.body).toEqual({
         execLayer: 'embedded', execRoot: 'C:/solodev-rt', execRuntime: 'builtin',
         execAdapter: '', refineAdapter: 'heuristic',
@@ -245,7 +375,7 @@ describe('一人开发团队页面', () => {
       registered: { execAdapters: [], refineProposers: [] },
     };
     view();
-    await screen.findAllByText('为表单增加必填项校验');
+    await screen.findByText('工单清单 (1)');
     fireEvent.mouseDown(screen.getByRole('tab', { name: '运行配置（全局）' }), { button: 0 });
     expect(
       await screen.findByText('harness 运行时仅在 git-sandbox 执行层下生效，当前执行层为 embedded，已回退 builtin'),
