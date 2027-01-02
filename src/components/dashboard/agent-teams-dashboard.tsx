@@ -91,6 +91,7 @@ export const sectionMap: Record<string, React.ComponentType> = {
   quotas: lazy(() => import('./sections/enterprise/quotas')),
   permissions: lazy(() => import('./sections/enterprise/permissions')),
   'agent-shares': lazy(() => import('./sections/enterprise/agent-shares')),
+  'durable-task-center': lazy(() => import('./sections/enterprise/durable-task-center')),
   'solo-dev': lazy(() => import('./sections/solo-dev/solo-dev-section').then(m => ({ default: m.SoloDevSection }))),
   'inbound-auth': lazy(() => import('./sections/enterprise/inbound-auth')),
   im: lazy(() => import('./sections/enterprise/im')),
@@ -127,6 +128,7 @@ export const pageDescriptions: Record<string, string> = {
   tasks: '按状态跟进任务，查看子任务、依赖和协作房间。',
   artifacts: '浏览、预览和下载项目任务的交付文件。',
   'coding-runs': '查看编码执行记录、结果和原始日志。',
+  'durable-task-center': '集中查看一人团队持久化后台运行、任务状态、工单归属和处理结果。',
   'solo-dev': '一人团队：按系统管理工单；默认云盘工作区（无需 Git），按需获取环境到沙箱开发测试，发布 UAT 验收后沉淀技能。',
   models: '管理模型连接、AI 路由、访问凭证和限流策略。',
   tools: '登记和验证 MCP 服务，管理 Agent 的使用授权。',
@@ -186,6 +188,7 @@ export function AgentTeamsDashboard() {
   // section below it) each time.
   const taskBoardVisible = useAgentTeamsStore((s) => s.taskBoardVisible);
   const userLevel = useAgentTeamsStore((s) => s.userLevel);
+  const enterpriseEnabled = useAgentTeamsStore((s) => s.enterpriseEnabled);
   const sessionUser = useAgentTeamsStore((s) => s.sessionUser);
   const { accessToken: voiceToken, userId: matrixUserId } = useMatrixAccess();
   // Resolve just the component before a voice jump so the first render needn't
@@ -217,8 +220,8 @@ export function AgentTeamsDashboard() {
   const isPluginSection = isPluginSectionId(activeSection);
 
   const visibleNavItems = useMemo(
-    () => navItems.filter((item) => isNavItemVisible(item, mode, taskBoardVisible, userLevel)),
-    [mode, taskBoardVisible, userLevel]
+    () => navItems.filter((item) => isNavItemVisible(item, mode, taskBoardVisible, userLevel, enterpriseEnabled)),
+    [mode, taskBoardVisible, userLevel, enterpriseEnabled]
   );
 
   const checkConnection = useAgentTeamsStore((s) => s.checkConnection);

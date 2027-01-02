@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
+import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import {
   navItems,
   navAreas,
@@ -39,9 +40,10 @@ export function useNavSections(
   userLevel: number,
   classicNavigation: boolean
 ): NavAreaSection[] {
+  const enterpriseEnabled = useAgentTeamsStore(s => s.enterpriseEnabled);
   return useMemo(() => {
     const visible = navItems.filter((item) =>
-      isNavItemVisible(item, mode, taskBoardVisible, userLevel)
+      isNavItemVisible(item, mode, taskBoardVisible, userLevel, enterpriseEnabled)
     );
 
     if (classicNavigation) {
@@ -77,5 +79,5 @@ export function useNavSections(
         }))
         .filter((group) => group.items.length > 0),
     }));
-  }, [mode, taskBoardVisible, userLevel, classicNavigation]);
+  }, [mode, taskBoardVisible, userLevel, classicNavigation, enterpriseEnabled]);
 }

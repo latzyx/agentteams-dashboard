@@ -51,6 +51,7 @@ const SECTION_TO_HASH: Record<string, string> = {
   artifacts: 'workbench/tasks/artifacts',
   'coding-runs': 'workbench/tasks/coding-runs',
   'solo-dev': 'workbench/solo-dev',
+  'durable-task-center': 'workbench/tasks/background',
   resources: 'console/resources',
   'team-agents': 'console/resources/team-agents',
   workers: 'console/resources/workers',
@@ -89,6 +90,7 @@ const LEGACY_HASH_TO_SECTION: Record<string, string> = {
   tasks: 'tasks',
   artifacts: 'artifacts',
   'coding-runs': 'coding-runs',
+  'durable-task-center': 'durable-task-center',
   workers: 'workers',
   teams: 'teams',
   humans: 'humans',
@@ -292,6 +294,7 @@ function resolveLayeredHash(hash: string): ResolvedHash | null {
         return { section: 'chat', taskId: roomId, roomId: params.get('room')!, params };
       }
       if (segments[2] === 'artifacts') return { section: 'artifacts', params };
+      if (segments.length === 3 && segments[2] === 'background') return { section: 'durable-task-center', params };
       if (segments[2] === 'coding-runs') return { section: 'coding-runs', params };
       return { section: 'tasks', params };
     }

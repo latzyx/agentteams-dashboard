@@ -523,3 +523,28 @@ describe('durable SoloDev run proxy contract', () => {
     expect(upstream).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('enterprise background task-center read scope', () => {
+  it('forwards only exact supported filters and retains explicit default-project scope', async () => {
+    const route = ['solo-dev', 'task-center'];
+    const cookie = sessionCookie();
+    upstream.mockResolvedValueOnce(Response.json({ runs: [], scope: 'project', storage: 'oss', globalAdmissionEnforced: false }));
+    const query = 'project=&status=running&actor=matrix%3Aalice&cursor=abc_12&limit=50&unexpected=ignore';
+    const result = await GET(req(route.join('/') + '?' + query, { cookie, headers: { ...sameOrigin, 'Idempotency-Key': 'not-allowed' } }), ctx(...route));
+    expect(result.status).toBe(200);
+    expect(upstream.mock.calls.at(-1)?.[0]).toBe('http://controller/api/v1/enterprise/solo-dev/task-center?project=&status=running&actor=matrix%3Aalice&limit=50&cursor=abc_12');
+    expect(upstream.mock.calls.at(-1)?.[1].headers).not.toHaveProperty('Idempotency-Key');
+  });
+
+  it('allows no read for anonymous/member and no writes or unapproved subroutes', async () => {
+    const route = ['solo-dev', 'task-center'];
+    expect((await GET(req(route.join('/'), { headers: sameOrigin }), ctx(...route))).status).toBe(401);
+    for (const crLevel of [2, 3]) {
+      expect((await GET(req(route.join('/'), { cookie: sessionCookie('member', crLevel), headers: sameOrigin }), ctx(...route))).status).toBe(403);
+    }
+    const cookie = sessionCookie();
+    expect((await POST(req(route.join('/'), { method: 'POST', cookie, headers: sameOrigin }), ctx(...route))).status).toBe(404);
+    expect((await GET(req(route.join('/') + '/extra', { cookie, headers: sameOrigin }), ctx(...route, 'extra'))).status).toBe(404);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+});

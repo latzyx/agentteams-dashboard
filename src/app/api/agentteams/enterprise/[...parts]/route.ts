@@ -43,7 +43,7 @@ const operations: Record<string, RegExp> = {
       '\/git\/(status|diff)|solo-dev\/config|solo-dev\/projects|' + soloBase +
       '(overview|requirements|skills|learning|workspace|binding|refine(\/' + taskID + ')?)|solo-dev\/(projects\/' + soloProject + '\/)?requirements\/' +
       taskID +
-      '|' + soloRuns + '(/' + taskID + ')?' +
+      '|solo-dev/task-center|' + soloRuns + '(/' + taskID + ')?' +
       '|sync-sources|sync-sources\/' +
       syncSourceID +
       '|sync-sources\/' +
@@ -128,6 +128,7 @@ function upstreamURL(path: string): string {
 function allowedQuery(request: NextRequest, path: string): URLSearchParams {
   let keys: string[] = [];
   if (request.method === 'GET') {
+    if (path === 'solo-dev/task-center') keys = ['project', 'status', 'actor', 'limit', 'cursor'];
     if (path === 'quotas/status') keys = ['subject', 'team'];
     if (path === 'usage') keys = ['subject', 'dimension', 'window', 'from', 'to', 'groupBy'];
     if (/^tasks\/[^/]+\/git\/status$/.test(path)) keys = ['team'];
@@ -138,7 +139,8 @@ function allowedQuery(request: NextRequest, path: string): URLSearchParams {
   const query = new URLSearchParams();
   for (const key of keys) {
     const value = request.nextUrl.searchParams.get(key);
-    if (value) query.set(key, value);
+    // An explicit empty project selects the default SoloDev workspace.
+    if (value || (path === 'solo-dev/task-center' && key === 'project' && value !== null)) query.set(key, value);
   }
   return query;
 }

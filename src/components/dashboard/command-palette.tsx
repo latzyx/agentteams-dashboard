@@ -108,12 +108,13 @@ export function useGlobalSearch(
 ): SearchResult[] {
   const roomMeta = useRoomMetaStore((s) => s.meta);
   const userLevel = useAgentTeamsStore(state => state.userLevel);
+  const enterpriseEnabled = useAgentTeamsStore(state => state.enterpriseEnabled);
   const taskBoardVisible = useAgentTeamsStore(state => state.taskBoardVisible);
   const q = query.toLowerCase().trim();
   const mode = options.mode;
   const sections = useMemo(() => sectionItems.flatMap(item => {
     const nav = navItems.find(nav => nav.id === item.id);
-    if (nav && !isNavItemVisible(nav, mode, taskBoardVisible, userLevel)) return [];
+    if (nav && !isNavItemVisible(nav, mode, taskBoardVisible, userLevel, enterpriseEnabled)) return [];
     const group = workspaceMenuFor(item.id)?.label ?? '设置';
     return [{
       entity: 'section' as const,
@@ -122,7 +123,7 @@ export function useGlobalSearch(
       phase: group,
       section: item.id,
     }];
-  }), [mode, taskBoardVisible, userLevel]);
+  }), [mode, taskBoardVisible, userLevel, enterpriseEnabled]);
   // 四类新实体（方案 v3 C-2）：只在面板开着时拉，并且关掉轮询——
   // 顶栏不该为搜索常驻一个 8s/15s 的后台拉取（看板与审计页自己会拉，
   // 共同一个 queryKey，面板只是提前读一眼缓存）。

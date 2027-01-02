@@ -14,7 +14,7 @@ import {
 } from './nav-hash';
 
 const allSections = new Set([
-  'overview', 'settings', 'chat', 'my-teams', 'tasks', 'artifacts', 'coding-runs', 'my-workbench',
+  'overview', 'settings', 'chat', 'my-teams', 'tasks', 'artifacts', 'coding-runs', 'durable-task-center', 'my-workbench',
   'resources', 'team-agents', 'workers', 'teams', 'platform-assistant-settings', 'humans', 'skills', 'models',
   'knowledge', 'audit', 'tools', 'agent-shares',
 ]);
@@ -284,4 +284,15 @@ describe('needsHashNormalization', () => {
     expect(needsHashNormalization('plugin-route:foo/bar')).toBe(false);
     expect(needsHashNormalization('')).toBe(false);
   });
+});
+
+it('resolves durable task detail deep links without shadowing existing task routes', () => {
+  const base = hashForSection('durable-task-center');
+  expect(base).toBe('workbench/tasks/background');
+  const raw = base + '?project=&requirement=req-1&run=run-1';
+  expect(resolveHash(raw, isKnown)?.section).toBe('durable-task-center');
+  expect(resolveHash(raw, isKnown)?.params?.get('project')).toBe('');
+  expect(hashForActiveSection('durable-task-center', raw)).toBe(raw);
+  expect(resolveHash(narrowTaskRoute(), isKnown)?.section).toBe('tasks');
+  function narrowTaskRoute() { return 'workbench/tasks?task=req-1'; }
 });

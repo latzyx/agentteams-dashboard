@@ -29,3 +29,29 @@ describe('durable execution API response validation', () => {
     await expect(soloDevApi.durableRun('req-1', 'other')).rejects.toThrow('编号不一致');
   });
 });
+
+describe('enterprise task-center API', () => {
+  const row = { ...run, actor: 'matrix:alice', kind: 'solo_dev' };
+  const page = { runs: [row], scope: 'project', storage: 'oss', globalAdmissionEnforced: false };
+  it('preserves default-project filter and actor/status/opaque server cursor', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ ...page, nextCursor: 'abc_12' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await soloDevApi.taskCenter({ project: '', actor: 'matrix:alice', status: 'queued', cursor: 'xyz_12', limit: 50 });
+    expect(result.runs).toEqual([row]);
+    expect(result.nextCursor).toBe('abc_12');
+    expect(fetchMock.mock.calls[0][0]).toContain('/solo-dev/task-center/?project=&status=queued&actor=matrix%3Aalice&limit=50&cursor=xyz_12');
+  });
+  it('rejects false global quota claims, cross-scope rows and duplicate identities', async () => {
+    for (const bad of [
+      { ...page, globalAdmissionEnforced: true },
+      { ...page, scope: 'all' },
+      { ...page, runs: [{ ...row, project: 'web' }] },
+      { ...page, runs: [{ ...row, actor: 'another' }] },
+      { ...page, runs: [row, row] },
+      { ...page, nextCursor: 'bad cursor' },
+    ]) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(bad)));
+      await expect(soloDevApi.taskCenter({ project: '', actor: 'matrix:alice' })).rejects.toThrow();
+    }
+  });
+});

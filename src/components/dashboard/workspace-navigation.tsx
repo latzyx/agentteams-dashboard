@@ -14,7 +14,7 @@ export const OBSERVABILITY_PLUGIN_IDS: readonly string[] = ['monitor-panel'];
 export const workspaceMenus = [
   { id: 'overview', label: '首页', icon: Home, sections: ['overview'] },
   { id: 'chat', label: '助手', icon: Bot, sections: ['chat', 'platform-assistant-settings'] },
-  { id: 'workbench', label: '工作台', icon: Hammer, sections: ['tasks', 'artifacts', 'files', 'coding-runs', 'solo-dev', 'services'] },
+  { id: 'workbench', label: '工作台', icon: Hammer, sections: ['tasks', 'artifacts', 'files', 'coding-runs', 'durable-task-center', 'solo-dev', 'services'] },
   { id: 'my-teams', label: '团队', icon: Users, sections: ['my-teams'] },
   { id: 'models', label: '资产中心', icon: Library, sections: ['models', 'tools', 'tool-grants', 'agent-shares', 'skills', 'knowledge', 'repositories', 'releases', 'remote-agents', 'image-agents', 'hosting'] },
   { id: 'resources', label: '成员与团队', icon: Users, sections: ['resources', 'workers', 'humans', 'teams', 'im'] },
@@ -46,7 +46,7 @@ interface WorkspaceNavigationProps {
 
 export function WorkspaceNavigation({ activeSection, countMap, sectionsWithNotifications, onNavClick, collapsed, mode, onExpandSidebar, conversationListRefs }: WorkspaceNavigationProps) {
   const userLevel = useAgentTeamsStore(state => state.userLevel);
-  useAgentTeamsStore(state => state.enterpriseEnabled);
+  const enterpriseEnabled = useAgentTeamsStore(state => state.enterpriseEnabled);
   const taskBoardVisible = useAgentTeamsStore(state => state.taskBoardVisible);
   const pluginMenus = usePluginMenuItems();
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>({});
@@ -62,7 +62,7 @@ export function WorkspaceNavigation({ activeSection, countMap, sectionsWithNotif
         const active = menu.sections.includes(activeSection);
         const items = menu.sections.flatMap<{ id: string; label: string }>(section => {
           const item = navItems.find(entry => entry.id === section);
-          if (item) return item.id !== 'chat' && item.id !== 'my-teams' && item.id !== 'resources' && isNavItemVisible(item, mode, taskBoardVisible, userLevel) ? [item] : [];
+          if (item) return item.id !== 'chat' && item.id !== 'my-teams' && item.id !== 'resources' && isNavItemVisible(item, mode, taskBoardVisible, userLevel, enterpriseEnabled) ? [item] : [];
           // These bundled pages read administrator-only resources. Contributions
           // disappear when their plugin is disabled, so no dead link is added.
           if (userLevel < 3) return [];

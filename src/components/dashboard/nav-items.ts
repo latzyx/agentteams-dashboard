@@ -1,5 +1,6 @@
 import {
   Activity,
+  ListChecks,
   LayoutDashboard,
   Settings,
   Bot,
@@ -102,6 +103,7 @@ export const navItems: NavItem[] = [
   { id: 'files', label: '文件', icon: FolderOpen, area: 'workbench', group: 'task-center', legacyGroup: 'resource', minLevel: 2 },
   // 编码执行记录（#146 缺口 2）：编码 CLI 一次性执行记录 + 原始日志（只读）。
   { id: 'coding-runs', label: '编码执行', icon: SquareTerminal, area: 'workbench', group: 'task-center', legacyGroup: 'runtime' },
+  { id: 'durable-task-center', label: '后台任务', icon: ListChecks, area: 'workbench', group: 'task-center', legacyGroup: 'runtime', enterprise: true, minLevel: 3 },
   { id: 'solo-dev', label: '一人团队', icon: Sparkles, area: 'workbench', group: 'task-center', legacyGroup: 'runtime', enterprise: true, minLevel: 3 },
 
   // ── 控制台（二级：资源与治理合并） ──
@@ -157,9 +159,10 @@ export function isNavItemVisible(
   item: NavItem,
   mode: DeploymentMode | null | undefined,
   taskBoardVisible?: boolean,
-  userLevel?: number
+  userLevel?: number,
+  enterpriseEnabled?: boolean
 ): boolean {
-  if (item.enterprise && !useAgentTeamsStore.getState().enterpriseEnabled) return false;
+  if (item.enterprise && !(enterpriseEnabled ?? useAgentTeamsStore.getState().enterpriseEnabled)) return false;
   // UI level gate (M19): admin-only sections for L2 users. Convenience
   // layer only — the Controller (A2) enforces the real boundary.
   if (item.minLevel && (userLevel ?? 3) < item.minLevel) return false;

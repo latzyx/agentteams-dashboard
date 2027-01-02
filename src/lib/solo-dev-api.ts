@@ -108,8 +108,27 @@ export interface SoloDurableRun {
   stepsCompleted: number;
   requirementStatus: RequirementStatus;
   cancelRequested: boolean;
+  actor?: string;
   skillPublicationPending?: boolean;
   error?: string;
+}
+export interface TaskCenterRun extends SoloDurableRun {
+  actor: string;
+  kind: 'solo_dev';
+}
+export interface TaskCenterFilter {
+  project?: string;
+  status?: DurableRunStatus;
+  actor?: string;
+  limit?: number;
+  cursor?: string;
+}
+export interface TaskCenterPage {
+  runs: TaskCenterRun[];
+  nextCursor?: string;
+  scope: 'all' | 'project';
+  storage: 'postgresql' | 'oss';
+  globalAdmissionEnforced: boolean;
 }
 export const durableRunLabels: Record<DurableRunStatus, string> = {
   queued: '等待执行', running: '后台执行中', succeeded: '已完成', failed: '执行失败',
@@ -381,6 +400,7 @@ function validatedRun(raw: unknown, id: string, project: string): SoloDurableRun
     || typeof run.updatedAt !== 'string' || !Number.isFinite(Date.parse(run.updatedAt))
     || ![run.attempt, run.maxAttempts, run.stepsCompleted].every(n => Number.isInteger(n) && Number(n) >= 0)
     || typeof run.cancelRequested !== 'boolean'
+    || (run.actor !== undefined && (typeof run.actor !== 'string' || new TextEncoder().encode(run.actor).length > 256))
     || (run.skillPublicationPending !== undefined && typeof run.skillPublicationPending !== 'boolean')
     || (run.error !== undefined && typeof run.error !== 'string')
     || (run.startedAt !== undefined && typeof run.startedAt !== 'string')
@@ -390,8 +410,49 @@ function validatedRun(raw: unknown, id: string, project: string): SoloDurableRun
   return run as SoloDurableRun;
 }
 
+const runIDPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+export const taskCenterCursorPattern = /^[A-Za-z0-9_-]+={0,2}$/;
+function validateTaskCenterPage(raw: unknown, filter: TaskCenterFilter): TaskCenterPage {
+  const page = raw as Partial<TaskCenterPage> | null;
+  if (!page || !Array.isArray(page.runs) || page.runs.length > (filter.limit ?? 50)
+    || page.scope !== (filter.project === undefined ? 'all' : 'project')
+    || (page.storage !== 'postgresql' && page.storage !== 'oss')
+    || typeof page.globalAdmissionEnforced !== 'boolean'
+    || (page.storage === 'oss' && page.globalAdmissionEnforced)
+    || (page.nextCursor !== undefined && (typeof page.nextCursor !== 'string' || page.nextCursor.length > 512 || !taskCenterCursorPattern.test(page.nextCursor)))) {
+    throw new Error('后台任务列表响应不符合服务端合同，无法确认数据范围');
+  }
+  const seen = new Set<string>();
+  const runs = page.runs.map(row => {
+    if (!row || row.kind !== 'solo_dev' || typeof row.project !== 'string'
+      || (row.project !== '' && !soloProjectNamePattern.test(row.project))
+      || typeof row.requirementId !== 'string' || !runIDPattern.test(row.requirementId)
+      || typeof row.actor !== 'string' || !row.actor || new TextEncoder().encode(row.actor).length > 256
+      || (filter.project !== undefined && row.project !== filter.project)
+      || (filter.status !== undefined && row.status !== filter.status)
+      || (filter.actor !== undefined && row.actor !== filter.actor)) {
+      throw new Error('后台任务列表含不一致的项目、发起人或运行状态');
+    }
+    const run = validatedRun(row, row.requirementId, row.project);
+    const identity = JSON.stringify([run.project, run.id]);
+    if (seen.has(identity)) throw new Error('后台任务列表包含重复运行编号');
+    seen.add(identity);
+    return { ...run, actor: row.actor, kind: 'solo_dev' as const };
+  });
+  return { ...page, runs } as TaskCenterPage;
+}
+
 export const soloDevApi = {
   projects: () => soloRequest<SoloProjects>('projects'),
+  taskCenter: async (filter: TaskCenterFilter = {}, signal?: AbortSignal) => {
+    const query = new URLSearchParams();
+    if (filter.project !== undefined) query.set('project', filter.project);
+    if (filter.status !== undefined) query.set('status', filter.status);
+    if (filter.actor !== undefined) query.set('actor', filter.actor);
+    query.set('limit', String(filter.limit ?? 50));
+    if (filter.cursor !== undefined) query.set('cursor', filter.cursor);
+    return validateTaskCenterPage(await soloRequest<unknown>('task-center?' + query.toString(), { signal }), filter);
+  },
   durableRuns: async (id: string, project = '', signal?: AbortSignal) => {
     const response = await soloRequest<{ runs: unknown[] }>(durablePath(id, project), { signal });
     if (!Array.isArray(response?.runs)) throw new Error('后台运行列表响应无法确认');

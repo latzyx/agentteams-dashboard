@@ -22,6 +22,7 @@ describe('Navigation with groups (Workbench IA)', () => {
       'artifacts',
       'files',
       'coding-runs',
+      'durable-task-center',
       'solo-dev',
       // Separate member pages; assistant settings has no standalone Manager menu.
       'resources',
@@ -110,6 +111,7 @@ describe('UI level gate (M19 dual track)', () => {
       .map((item) => item.id);
     expect(ids).not.toContain('platform-assistant-settings');
     expect(ids).not.toContain('humans');
+    expect(ids).not.toContain('durable-task-center');
     expect(ids).toContain('tracing');
     // Team-scoped surfaces stay visible for L2.
     expect(ids).toContain('workers');
@@ -133,7 +135,18 @@ describe('UI level gate (M19 dual track)', () => {
     expect(ids).toContain('services');
     expect(ids).toContain('agent-shares');
     expect(ids).not.toContain('repositories');
+    expect(ids).not.toContain('durable-task-center');
     expect(ids).not.toContain('permissions');
+  });
+
+  it('exposes persisted run center only to enterprise admins', () => {
+    const item = navItems.find((i) => i.id === 'durable-task-center')!;
+    useAgentTeamsStore.setState({ enterpriseEnabled: true });
+    expect(isNavItemVisible(item, undefined, true, 1)).toBe(false);
+    expect(isNavItemVisible(item, undefined, true, 2)).toBe(false);
+    expect(isNavItemVisible(item, undefined, true, 3)).toBe(true);
+    useAgentTeamsStore.setState({ enterpriseEnabled: false });
+    expect(isNavItemVisible(item, undefined, true, 3)).toBe(false);
   });
 
   it('exposes SoloDev only when the enterprise admin API is usable', () => {

@@ -1,10 +1,10 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import { WorkspaceNavigation } from './workspace-navigation';
 
-beforeEach(() => useAgentTeamsStore.setState({ userLevel: 3, taskBoardVisible: true }));
+beforeEach(() => useAgentTeamsStore.setState({ userLevel: 3, taskBoardVisible: true, enterpriseEnabled: false }));
 afterEach(cleanup);
 
 it('switches among all four asset categories using their existing routes', () => {
@@ -25,4 +25,16 @@ it('keeps work views available and honours the existing task-board flag', () => 
   expect(screen.queryByRole('button', { name: '任务' })).toBeNull();
   expect(screen.queryByRole('button', { name: '产物' })).toBeNull();
   expect(screen.getByRole('button', { name: '编码执行' })).toHaveAttribute('aria-current', 'page');
+});
+
+it('actual workspace menu responds immediately to enterprise enablement and permission revocation', () => {
+  const navigate=vi.fn();
+  render(<WorkspaceNavigation activeSection="coding-runs" countMap={{}} sectionsWithNotifications={new Set()} onNavClick={navigate} />);
+  expect(screen.queryByRole('button',{name:'后台任务'})).not.toBeInTheDocument();
+  act(()=>useAgentTeamsStore.setState({enterpriseEnabled:true}));
+  fireEvent.click(screen.getByRole('button',{name:'后台任务'}));
+  expect(navigate).toHaveBeenCalledWith('durable-task-center');
+  act(()=>useAgentTeamsStore.setState({userLevel:2}));
+  expect(screen.queryByRole('button',{name:'后台任务'})).not.toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'编码执行'})).toBeVisible();
 });
