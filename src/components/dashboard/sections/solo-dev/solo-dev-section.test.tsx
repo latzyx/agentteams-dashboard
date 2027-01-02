@@ -2,6 +2,8 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import {materializationFixture} from '@/lib/solo-dev-materialization.test-fixture';
+import type {CollaborationRecord} from '@/lib/solo-dev-collaboration-api';
 import { soloDevApi, type SoloDurableRun } from '@/lib/solo-dev-api';
 import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import { SoloDevSection } from './solo-dev-section';
@@ -50,6 +52,7 @@ let projectsData: Array<{ name: string; team: string }> = [];
 let durableStore = new Map<string, SoloDurableRun[]>();
 let admittedKeys = new Map<string, SoloDurableRun>();
 let durableGetStatus = 200;
+let workbenchDetailStatus=200;let workbenchCollaboration:CollaborationRecord|null=null;
 let durableSubmitStatus = 202;
 let loseSubmitReply = false;
 let loseCancelReply = false;
@@ -74,7 +77,7 @@ function mockApi() {
   calls.length = 0;
   useAgentTeamsStore.setState({ sessionUser: 'admin', sessionMode: 'matrix', controllerUrl: 'http://controller.test' });
   durableStore = new Map(); admittedKeys = new Map();
-  durableGetStatus = 200; durableSubmitStatus = 202; loseSubmitReply = false; loseCancelReply = false; delaySubmit = null;
+  durableGetStatus = 200; workbenchDetailStatus=200;workbenchCollaboration=null; durableSubmitStatus = 202; loseSubmitReply = false; loseCancelReply = false; delaySubmit = null;
   configPayload = { ...configView };
   configPutStatus = 200;
   refineStore = [];
@@ -131,7 +134,9 @@ function mockApi() {
       if (loseSubmitReply) throw new TypeError('Disconnected');
       return Response.json({ run }, { status: 202 });
     }
+    if(call.method==='GET'&&/\/requirements\/[^/]+\/collaboration\/?$/.test(path)&&workbenchCollaboration)return Response.json({enabled:true,required:true,collaboration:workbenchCollaboration});
     const detailMatch = /\/requirements\/([^/]+)\/?$/.exec(path);
+    if (call.method === 'GET' && detailMatch && workbenchDetailStatus!==200) return Response.json({error:'forbidden'},{status:workbenchDetailStatus});
     if (call.method === 'GET' && detailMatch) return Response.json(requirementsData.find(r=>r.id===detailMatch[1])??{}, {status:requirementsData.some(r=>r.id===detailMatch[1])?200:404});
     if (call.method === 'GET' && path.includes('/requirements')) return Response.json({ requirements: requirementsData });
     if (call.method === 'GET' && path.includes('/skills')) {
@@ -399,6 +404,20 @@ describe('一人开发团队页面', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '开始执行（同步单步）' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '开始执行（同步单步）' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.includes('/requirements/req-1/step'))).toBe(true));
+  });
+
+  it('具名 Git 试点深链默认完整工作台，旧侧滑可返回并隐藏权限撤销后的内容',async()=>{
+    mockApi();const project='pytimeparse-edit-pilot';projectsData=[{name:project,team:project}];
+    workbenchCollaboration=materializationFixture('success',project,'req-1');
+    requirementsData=[{...req,status:'planned',delivery:{mode:'local_verified_fixture',state:'draft',localCase:'github-pytimeparse-typed-materialization-v2'}}];
+    window.history.replaceState(null,'',`/#workbench/solo-dev?project=${project}&ticket=req-1`);
+    view();expect(await screen.findByRole('region',{name:'一人团队独立工作台'})).toBeVisible();expect(await screen.findByRole('heading',{name:req.title})).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'使用侧滑详情'}));
+    expect(await screen.findByRole('dialog')).toBeVisible();expect(window.location.hash).toContain('view=drawer');
+    fireEvent.click(screen.getByRole('button',{name:'展开工作台'}));expect(await screen.findByRole('region',{name:'一人团队独立工作台'})).toBeVisible();expect(window.location.hash).toContain('view=workspace');
+    workbenchDetailStatus=403;fireEvent.click(screen.getByRole('button',{name:'刷新当前工作台'}));
+    expect(await screen.findByText('工单访问失效，未展示之前记录。')).toBeVisible();expect(screen.queryByRole('heading',{name:req.title})).not.toBeInTheDocument();
   });
 
   it('可信编辑已形成候选但证据未冻结：阶段不误称未开始，实际操作流水使用可读名称', async () => {

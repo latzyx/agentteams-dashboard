@@ -46,7 +46,7 @@ function validEvidence(d: SoloDeliveryEvidence | undefined) {
   return true;
 }
 
-export function DeliveryReviewPanel({req, project}:{req:SoloRequirement;project:string}) {
+export function DeliveryReviewPanel({req, project,compact=false}:{req:SoloRequirement;project:string;compact?:boolean}) {
   const username=useAgentTeamsStore(s=>s.sessionUser);
   const mode=useAgentTeamsStore(s=>s.sessionMode);
   const controller=useAgentTeamsStore(s=>s.controllerUrl);
@@ -146,7 +146,7 @@ export function DeliveryReviewPanel({req, project}:{req:SoloRequirement;project:
     {evidence && <div className="space-y-3 text-xs">
       <div className="flex flex-wrap gap-2"><Badge variant="outline">{states[evidence.state]}</Badge><Badge variant="secondary">{evidence.mode==='embedded_demo'?'内嵌示例 / 静态检查':local?'受控本地真实验收':'外部执行未独立核实'}</Badge></div>
       <dl className="space-y-1.5">
-        <div><dt className="text-muted-foreground">证据版本</dt><dd className="flex items-start gap-1"><code className="min-w-0 flex-1 break-all">{evidence.revision??'未冻结'}</code>{evidence.revision&&<CopyButton text={evidence.revision} label="复制证据版本"/>}</dd></div>
+        <div><dt className="text-muted-foreground">证据版本</dt><dd className="flex items-start gap-1"><code className="min-w-0 flex-1 break-all" title={evidence.revision}>{compact&&evidence.revision?evidence.revision.slice(0,12)+'…':evidence.revision??'未冻结'}</code>{evidence.revision&&<CopyButton text={evidence.revision} label="复制证据版本"/>}</dd></div>
         <div className="grid gap-2 sm:grid-cols-2"><div><dt className="text-muted-foreground">提交人</dt><dd className="break-all">{evidence.author??'未记录'}</dd></div><div><dt className="text-muted-foreground">独立审核人</dt><dd className="break-all">{evidence.reviewer??'待审核'}</dd></div></div>
         {!!evidence.contributors?.length&&<div><dt className="text-muted-foreground">执行参与人（不具备本次独立审核资格）</dt><dd className="break-all">{evidence.contributors.join('、')}</dd></div>}
         {evidence.reviewedAt&&<div><dt className="text-muted-foreground">审核时间</dt><dd>{formatTime(evidence.reviewedAt)}</dd></div>}
@@ -154,7 +154,7 @@ export function DeliveryReviewPanel({req, project}:{req:SoloRequirement;project:
       </dl>
       {evidenceFirst&&evidence.state!=='draft'&&evidence.state!=='blocked'&&!matchesTool(evidence)&&<p role="alert" className="rounded border p-2 text-status-waiting">冻结证据与 Agent Loop 实际工具记录不一致，审核及交付暂停，须人工核对。</p>}
       {evidence.reason&&<p className="break-words text-status-waiting">{evidence.reason}</p>}
-      {local&&<VerifiedProjectEvidence evidence={evidence}/>}
+      {local&&<VerifiedProjectEvidence evidence={evidence} compact={compact}/>}
       {local&&evidence.state==='draft'&&modelPilot&&!collaborationReady&&<p className="rounded border bg-muted/30 p-2 text-status-waiting">需先取得真实的结构化角色核验结果；后台失败、人工阻塞或读取异常时不得跳过。</p>}
       {local&&evidence.state==='draft'&&<Button size="sm" disabled={!canVerify} onClick={()=>setConfirm({decision:'verify',revision:''})}>{evidenceFirst?'核对并冻结工具证据':'运行固定独立验收'}</Button>}
       {local&&evidence.state==='approved'&&evidence.publication?.status!=='published'&&<><p className="text-muted-foreground">仅该次实名审核人可执行同一冻结证据的隔离交付；共享令牌和其他管理员不能代办。</p><Button size="sm" disabled={!canDeliver} onClick={()=>setConfirm({decision:'deliver',revision:evidence.revision!})}>{evidence.publication?.status==='unknown'||(evidence.publication?.status==='pending'&&!!evidence.publication.ref)?'核对同一候选交付':'确认候选交付'}</Button></>}

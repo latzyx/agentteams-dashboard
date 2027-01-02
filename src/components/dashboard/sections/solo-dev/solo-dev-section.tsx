@@ -32,6 +32,9 @@ import { RuntimeConfigPanel } from './runtime-config-panel';
 import { StatusPill } from './status-pill';
 import { SystemEnvironmentPanel } from './system-environment-panel';
 import { TicketDetail } from './ticket-detail';
+import {AgentLoopWorkspace} from './agent-loop-workspace';
+import {useScopedWorkbenchRequirement} from './use-scoped-workbench-requirement';
+import {collaborationPilot} from './model-collaboration-panel';
 import { readSoloDevLocation, writeSoloDevLocation } from './solo-dev-location';
 import {
   chip, countStages, formatTime, matchStage, meta, muted, panel,
@@ -108,6 +111,7 @@ export function SoloDevSection() {
   const [viewMode, setViewMode] = useState('systems');
   const [project, setProject] = useState(() => readSoloDevLocation()?.project ?? '');
   const [selectedId, setSelectedId] = useState(() => readSoloDevLocation()?.ticket ?? '');
+  const [presentation,setPresentation]=useState<'workspace'|'drawer'|undefined>(()=>readSoloDevLocation()?.presentation);
   const currentTicket = useRef({project, id:selectedId});
   useEffect(()=>{currentTicket.current={project,id:selectedId};},[project,selectedId]);
   const [pendingExecutions, setPendingExecutions] = useState<Set<string>>(() => new Set());
@@ -145,6 +149,7 @@ export function SoloDevSection() {
       if (!location) return;
       setProject(location.project);
       setSelectedId(location.ticket);
+      setPresentation(location.presentation);
       setActiveTab('tickets');
       setViewMode('systems');
     };
@@ -191,6 +196,7 @@ export function SoloDevSection() {
 
   const openTicket = (id: string, ticketProject = project) => {
     setSelectedId(id);
+    setPresentation(undefined);
     writeSoloDevLocation(ticketProject, id);
     setRating('5');
     setComment('');
@@ -198,6 +204,7 @@ export function SoloDevSection() {
 
   const closeTicket = () => {
     setSelectedId('');
+    setPresentation(undefined);
     writeSoloDevLocation(project, '');
   };
 
@@ -205,6 +212,7 @@ export function SoloDevSection() {
     setViewMode('systems');
     setProject(next);
     setSelectedId('');
+    setPresentation(undefined);
     writeSoloDevLocation(next, '');
     setActiveTab('tickets');
     setTicketSearch('');
@@ -292,7 +300,14 @@ export function SoloDevSection() {
   });
 
   const list = useMemo(() => requirements.data ?? [], [requirements.data]);
-  const selected = selectedId ? list.find((r) => r.id === selectedId) : undefined;
+  const selectedList = selectedId ? list.find((r) => r.id === selectedId) : undefined;
+  const pilotSelected=!!selectedList&&collaborationPilot(selectedList);
+  const needsScoped=!!project&&!!selectedId;
+  const scoped=useScopedWorkbenchRequirement(project,selectedId,needsScoped);
+  const selected=needsScoped?scoped.data:selectedList;
+  const effectivePilot=selected?collaborationPilot(selected):pilotSelected;
+  const fullWorkbench=!!project&&!!selectedId&&presentation!=='drawer'&&(effectivePilot||presentation==='workspace')&&(!selected||collaborationPilot(selected));
+  const switchPresentation=(next:'workspace'|'drawer')=>{setPresentation(next);writeSoloDevLocation(project,selectedId,next);};
   const projectList = useMemo(() => projects.data?.projects ?? [], [projects.data]);
   const currentTeam = project
     ? projectList.find((p) => p.name === project)?.team ?? project
@@ -427,6 +442,11 @@ export function SoloDevSection() {
     );
   };
 
+  if(fullWorkbench){
+    if(!selected||!scoped.confirmed)return <section className="space-y-3" aria-label="一人团队独立工作台"><Button variant="ghost" size="sm" onClick={closeTicket}><ArrowLeft className="size-4"/>返回工单清单</Button>{scoped.query.isError?<ErrorAlert message={scoped.denied?'工单访问失效，未展示之前记录。':'当前工单读回失败，暂停操作。'} onRetry={()=>void scoped.query.refetch()}/>:<p role="status" className="text-muted-foreground">正在读取当前工单的权威状态…</p>}</section>;
+    return <AgentLoopWorkspace key={JSON.stringify([project,selected.id])} req={selected} project={project} onBack={closeTicket} onDrawer={()=>switchPresentation('drawer')} onRefresh={refreshAll} refreshing={scoped.query.isFetching}/>;
+  }
+
   return (
     <div className="space-y-4 pb-6 text-sm">
       <SectionHeader
@@ -467,6 +487,7 @@ export function SoloDevSection() {
         }
       />
 
+      {needsScoped&&!selected&&<div>{scoped.query.isError?<ErrorAlert message={scoped.denied?'工单访问失效，未展示之前记录。':'当前工单读回失败，暂停操作。'} onRetry={()=>void scoped.query.refetch()}/>:<p role="status" className="text-muted-foreground">正在读取当前工单的权威状态…</p>}</div>}
       {projects.error && (
         <ErrorAlert message={soloDevError(projects.error)} onRetry={() => projects.refetch()} />
       )}
@@ -1034,7 +1055,7 @@ export function SoloDevSection() {
                 <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={closeTicket}>
                   <ArrowLeft className="size-3.5" /> 返回工单清单
                 </Button>
-                <span className="truncate font-mono text-xs text-muted-foreground">{selected.id}</span>
+                <span className="truncate font-mono text-xs text-muted-foreground">{selected.id}</span>{collaborationPilot(selected)&&<Button variant="outline" size="sm" onClick={()=>switchPresentation('workspace')}>展开工作台</Button>}
                 <Button
                   size="icon"
                   variant="ghost"

@@ -4,6 +4,7 @@ import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {ModelCollaborationPanel} from './model-collaboration-panel';
 import {collaborationApi,roleOrder,type CollaborationRecord,type CollaborationView} from '@/lib/solo-dev-collaboration-api';
+import {toolEvidenceFixture} from '@/lib/solo-dev-orchestration.test-fixture';
 import type {SoloRequirement} from '@/lib/solo-dev-api';
 import {ApiError} from '@/lib/api-error';
 import {useAgentTeamsStore} from '@/lib/agentteams-store';
@@ -35,7 +36,7 @@ describe('model collaboration workbench',()=>{
   expect(await screen.findByText(/已隐藏此前读取/)).toBeVisible();expect(screen.queryByText('public actual model reply 0')).not.toBeInTheDocument();
  });
  it('requires original named review and explicit opt-in to create draft without new training exports',async()=>{
-  value.collaboration=structuredClone(model);const delivered={...req,status:'done' as const,delivery:{...req.delivery!,state:'approved' as const,reviewer:'bob',publication:{status:'published' as const}}};
+  value.collaboration=structuredClone(model);const delivered={...req,status:'done' as const,delivery:{...req.delivery!,state:'approved' as const,reviewer:'bob',git:toolEvidenceFixture.git,publication:{status:'published' as const,headSha:toolEvidenceFixture.git.headSha,ref:'refs/heads/solodev-candidates/pytimeparse-pilot/req-1',actor:'bob',at}}};
   draft.mockImplementation(async()=>{value.collaboration!.learningDraft={id:'skill-id',status:'draft',content:'review lesson draft',publicationStatus:'not_published',author:'bob',createdAt:at};return value.collaboration!;});
 
   draw(delivered);const b=await screen.findByRole('button',{name:'沉淀学习草稿'});await waitFor(()=>expect(b).toBeEnabled());
@@ -55,7 +56,7 @@ describe('model collaboration workbench',()=>{
   draw();expect(await screen.findByRole('region',{name:'固定事实质量核对'})).toBeVisible();expect(screen.getByText('必须人工核对')).toBeVisible();expect(screen.getAllByText('未给出必要事实')).toHaveLength(6);
  });
  it('requires explicit human rating and independently reads the same immutable annotation',async()=>{
-  value.collaboration=structuredClone(model);const delivered={...req,status:'done' as const,delivery:{...req.delivery!,state:'approved' as const,reviewer:'bob',publication:{status:'published' as const}}};
+  value.collaboration=structuredClone(model);const delivered={...req,status:'done' as const,delivery:{...req.delivery!,state:'approved' as const,reviewer:'bob',git:toolEvidenceFixture.git,publication:{status:'published' as const,headSha:toolEvidenceFixture.git.headSha,ref:'refs/heads/solodev-candidates/pytimeparse-pilot/req-1',actor:'bob',at}}};
   rate.mockImplementation(async(_project,_req,turn,rating)=>{value.collaboration!.ratings=[{turn,rating,actor:'bob',at}];return value.collaboration!;});
   draw(delivered);const buttons=await screen.findAllByRole('button',{name:'需要改进'});fireEvent.click(buttons[0]);expect(rate).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'确认标注'}));expect(await screen.findByText(/人工运营反馈已独立读回确认/)).toBeVisible();expect(screen.getByText(/人工标注：需要改进/)).toBeVisible();
