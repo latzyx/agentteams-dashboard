@@ -82,13 +82,15 @@ it('mounts native pages in existing groups and applies the level gate', () => {
   screen1.unmount();
   useAgentTeamsStore.setState({ enterpriseEnabled: true, userLevel: 3 });
   const screen2 = render(nav);
-  expect(screen.getByText('组织架构')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '成员与团队' }));
+  expect(screen.getByText('IM 接入')).toBeVisible();
+  expect(screen.queryByText('组织架构')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '资产中心' }));
   expect(screen.getByText('版本与发布')).toBeVisible();
   screen2.unmount();
   useAgentTeamsStore.setState({ userLevel: 1 });
   render(nav);
-  expect(screen.queryByText('组织架构')).toBeNull();
+  expect(screen.queryByText('IM 接入')).toBeNull();
   expect(screen.queryByText('版本与发布')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '工作台' }));
   expect(screen.getByText('我的服务')).toBeVisible();

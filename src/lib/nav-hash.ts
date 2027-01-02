@@ -21,7 +21,7 @@ export interface ResolvedHash {
 }
 
 /** Resource tab ids reachable via `#console/resources/<tab>` deep links. */
-export const RESOURCE_TABS = ['workers', 'teams', 'humans', 'managers'] as const;
+export const RESOURCE_TABS = ['workers', 'teams', 'humans', 'managers', 'organization'] as const;
 export type ResourceTabId = (typeof RESOURCE_TABS)[number];
 
 /** 「团队与Agent」合并页的页签；旧 workers/teams 路由按此映射。 */

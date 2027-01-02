@@ -65,7 +65,7 @@ const ResourceCenterSection = lazy(() => import('./sections/resource-center-sect
 const AgentsSection = lazy(() => import('./sections/team-agents/team-agents-section').then(m => ({ default: m.AgentsSection })));
 const TeamsSection = lazy(() => import('./sections/team-agents/team-agents-section').then(m => ({ default: m.TeamsSection })));
 const PlatformAssistantSettingsSection = lazy(() => import('./sections/platform-assistant-settings-section').then(m => ({ default: m.PlatformAssistantSettingsSection })));
-const HumansSection = lazy(() => import('./sections/humans-section').then(m => ({ default: m.HumansSection })));
+const MembersSection = lazy(() => import('./sections/resources-section').then(m => ({ default: m.ResourcesSection })));
 const ModelsSection = lazy(() => import('./sections/models-section').then(m => ({ default: m.ModelsSection })));
 const ChatSection = lazy(() => import('./sections/chat/ChatSection').then(m => ({ default: m.ChatSection })));
 const loadTasks = () => import('./sections/tasks-section');
@@ -81,7 +81,7 @@ const McpServersSection = lazy(() => import('./sections/mcps/mcp-servers-section
 
 export const sectionMap: Record<string, React.ComponentType> = {
   settings: SettingsPage,
-  organization: lazy(() => import('./sections/enterprise/organization')),
+  organization: MembersSection,
   releases: lazy(() => import('./sections/enterprise/releases')),
   'tool-grants': lazy(() => import('./sections/enterprise/tool-grants')),
   'remote-agents': lazy(() => import('./sections/enterprise/remote-agents')),
@@ -100,13 +100,15 @@ export const sectionMap: Record<string, React.ComponentType> = {
   tasks: TasksSection,
   artifacts: ArtifactsSection,
   'coding-runs': CodingRunsSection,
-  resources: AgentsSection,
+  // 成员与组织合并页（F7.1 资源收敛）：Agent / 团队 / 用户 / 组织架构
+  // 统一容器，旧 section id 按分层 hash 第三段落到对应页签。
+  resources: MembersSection,
   'team-agents': TeamsSection,
-  workers: AgentsSection,
+  workers: MembersSection,
   skills: ResourceCenterSection,
-  teams: TeamsSection,
+  teams: MembersSection,
   'platform-assistant-settings': PlatformAssistantSettingsSection,
-  humans: HumansSection,
+  humans: MembersSection,
   models: ModelsSection,
   tools: McpServersSection,
   knowledge: KnowledgeSection,
@@ -130,11 +132,10 @@ export const pageDescriptions: Record<string, string> = {
   skills: '查看、上传和分发工作区技能。',
   knowledge: '浏览可访问的 Agent 知识库、记忆文件和引用关系。',
   files: '浏览和管理个人文件及团队文件。',
-  resources: '查看团队、成员及 Agent 的协作关系。',
+  resources: '成员与组织：统一管理 Agent、团队、用户和组织架构（组织数据同步）。',
   'team-agents': '查看团队成员、协作关系与配置。',
   workers: '管理 Agent，查看运行状态和配置。',
   humans: '管理工作区用户、权限和协作账号。',
-  organization: '同步企业微信通讯录，按成员的主部门分配团队或 Agent。',
   releases: '创建候选版本，管理生产 Endpoint、访问部门和调用密钥。',
   'tool-grants': '选择每个 Agent 可以调用的 MCP 工具。',
   'remote-agents': '纳管保留原运行环境的远程 Agent，检测上游健康状态。',
