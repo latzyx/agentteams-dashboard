@@ -1,5 +1,5 @@
 import { apiUrl, extractErrorDetail } from './api-base';
-import { ApiError } from './api-error';
+import { ApiError, NetworkError } from './api-error';
 
 export type RequirementStatus =
   | 'intake'
@@ -91,6 +91,32 @@ export interface SoloRequirement {
   runs: RunRecord[];
   timeline: TimelineEvent[];
 }
+
+/** Authoritative persisted execution record from the Controller. */
+export type DurableRunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'needs_review';
+export interface SoloDurableRun {
+  id: string;
+  requirementId: string;
+  project: string;
+  status: DurableRunStatus;
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+  attempt: number;
+  maxAttempts: number;
+  stepsCompleted: number;
+  requirementStatus: RequirementStatus;
+  cancelRequested: boolean;
+  skillPublicationPending?: boolean;
+  error?: string;
+}
+export const durableRunLabels: Record<DurableRunStatus, string> = {
+  queued: '等待执行', running: '后台执行中', succeeded: '已完成', failed: '执行失败',
+  cancelled: '已取消', needs_review: '待人工核对',
+};
+export const isDurableRunActive = (run: SoloDurableRun) => run.status === 'queued' || run.status === 'running';
+export const isDurableRunBlocking = (run: SoloDurableRun) => isDurableRunActive(run) || run.status === 'needs_review';
 
 export interface SoloSkill {
   name: string;
@@ -305,15 +331,22 @@ export const sourceLabels: Record<string, string> = {
 };
 
 async function soloRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(apiUrl('/api/agentteams/enterprise/solo-dev/' + path), {
-    ...init,
-    cache: 'no-store',
-    headers: {
-      'X-AgentTeams-Dashboard': '1',
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
-  });
+  const url = apiUrl('/api/agentteams/enterprise/solo-dev/' + path);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...init,
+      cache: 'no-store',
+      headers: {
+        'X-AgentTeams-Dashboard': '1',
+        'Content-Type': 'application/json',
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new NetworkError(url, error);
+  }
   if (!res.ok) {
     const fallback =
       res.status === 409
@@ -323,7 +356,10 @@ async function soloRequest<T>(path: string, init?: RequestInit): Promise<T> {
           : '请求失败，请刷新后重试';
     throw new ApiError(await extractErrorDetail(res, fallback), res.status, res.url);
   }
-  return res.status === 204 ? (undefined as T) : res.json();
+  if (res.status === 204) return undefined as T;
+  try { return await res.json() as T; } catch (error) {
+    throw new ApiError('服务端响应无法解析，无法确认操作结果', res.status, url, error);
+  }
 }
 
 // 选「默认」项目走旧路径（不带参数）；命名项目走路径式
@@ -334,8 +370,51 @@ const scoped = (path: string, project?: string) =>
 const post = <T>(path: string, body?: unknown) =>
   soloRequest<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
 
+const durablePath = (id: string, project?: string) => scoped('requirements/' + encodeURIComponent(id) + '/runs', project);
+
+function validatedRun(raw: unknown, id: string, project: string): SoloDurableRun {
+  const run = raw as Partial<SoloDurableRun> | null;
+  if (!run || typeof run.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(run.id)
+    || run.requirementId !== id || run.project !== project
+    || !Object.hasOwn(durableRunLabels, run.status ?? '') || !Object.hasOwn(statusLabels, run.requirementStatus ?? '')
+    || typeof run.createdAt !== 'string' || !Number.isFinite(Date.parse(run.createdAt))
+    || typeof run.updatedAt !== 'string' || !Number.isFinite(Date.parse(run.updatedAt))
+    || ![run.attempt, run.maxAttempts, run.stepsCompleted].every(n => Number.isInteger(n) && Number(n) >= 0)
+    || typeof run.cancelRequested !== 'boolean'
+    || (run.skillPublicationPending !== undefined && typeof run.skillPublicationPending !== 'boolean')
+    || (run.error !== undefined && typeof run.error !== 'string')
+    || (run.startedAt !== undefined && typeof run.startedAt !== 'string')
+    || (run.finishedAt !== undefined && typeof run.finishedAt !== 'string')) {
+    throw new Error('后台运行响应与当前工单不一致，无法确认结果');
+  }
+  return run as SoloDurableRun;
+}
+
 export const soloDevApi = {
   projects: () => soloRequest<SoloProjects>('projects'),
+  durableRuns: async (id: string, project = '', signal?: AbortSignal) => {
+    const response = await soloRequest<{ runs: unknown[] }>(durablePath(id, project), { signal });
+    if (!Array.isArray(response?.runs)) throw new Error('后台运行列表响应无法确认');
+    return response.runs.map(run => validatedRun(run, id, project));
+  },
+  durableRun: async (id: string, runId: string, project = '', signal?: AbortSignal) => {
+    const response = await soloRequest<{ run: unknown }>(durablePath(id, project) + '/' + encodeURIComponent(runId), { signal });
+    const run = validatedRun(response?.run, id, project);
+    if (run.id !== runId) throw new Error('后台运行编号不一致，无法确认结果');
+    return run;
+  },
+  submitDurableRun: async (id: string, project: string, key: string) => {
+    const response = await soloRequest<{ run: unknown }>(durablePath(id, project), {
+      method: 'POST', headers: { 'Idempotency-Key': key },
+    });
+    return validatedRun(response?.run, id, project);
+  },
+  cancelDurableRun: async (id: string, runId: string, project = '') => {
+    const response = await soloRequest<{ run: unknown }>(durablePath(id, project) + '/' + encodeURIComponent(runId) + '/cancel', { method: 'POST' });
+    const run = validatedRun(response?.run, id, project);
+    if (run.id !== runId) throw new Error('取消回执编号不一致，无法确认结果');
+    return run;
+  },
   overview: (project?: string) => soloRequest<SoloOverview>(scoped('overview', project)),
   requirements: async (project?: string) =>
     (await soloRequest<{ requirements: SoloRequirement[] }>(scoped('requirements', project))).requirements,

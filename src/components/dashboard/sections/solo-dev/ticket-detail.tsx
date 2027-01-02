@@ -14,8 +14,9 @@ import {
   type SoloRequirement,
 } from '@/lib/solo-dev-api';
 import { StatusPill } from './status-pill';
+import { DurableRunPanel } from './durable-run-panel';
 import {
-  chip, formatTime, LIFECYCLE_STEPS, lifecycleIndex, muted, nextActionLabel, panel, panelHead,
+  chip, formatTime, LIFECYCLE_STEPS, lifecycleIndex, muted, panel, panelHead,
 } from './solo-dev-ui';
 
 function timelineTone(action: string): string {
@@ -52,9 +53,11 @@ function lifecycleNote(status: SoloRequirement['status'], hasSession: boolean): 
 }
 
 export function TicketDetail({
-  req, busy, onStep, onRun, rating, setRating, comment, setComment, onFeedback, feedbackBusy,
+  req, project, externalEnvironment, environmentKnown, externalBound, busy, onStep, onRun, rating, setRating, comment, setComment, onFeedback, feedbackBusy,
 }: {
   req: SoloRequirement;
+  project: string;
+  externalEnvironment: boolean; environmentKnown: boolean; externalBound: boolean;
   busy: boolean;
   onStep: () => void;
   onRun: () => void;
@@ -76,7 +79,6 @@ export function TicketDetail({
     setValidation('');
     onFeedback(e);
   };
-  const open = req.status !== 'done' && req.status !== 'needs_human';
 
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_17rem]">
@@ -164,6 +166,7 @@ export function TicketDetail({
           <p className="rounded-lg bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
             {lifecycleNote(req.status, !!req.session)}
           </p>
+          {!externalEnvironment && <p className="text-xs text-muted-foreground">该流程图表示工单内部阶段；内嵌后台运行不证明外部 CLI/Git、实际 UAT 或生产发布。</p>}
           {req.status === 'needs_human' && (
             <p role="alert" className="flex items-start gap-1.5 rounded-lg bg-status-failed/10 p-2.5 text-xs text-status-failed">
               <CircleAlert className="mt-0.5 size-4 shrink-0" /> 当前停留在沙箱阶段，需要人工处理后才能继续流转。
@@ -263,23 +266,8 @@ export function TicketDetail({
             </span>
           </div>
           <div className="space-y-2.5 p-4">
-            {open ? (
-              <>
-                <Button size="sm" className="w-full" disabled={busy} onClick={onRun}>
-                  {busy ? <LoaderCircle className="animate-spin" /> : <Play />} 一键自动流转
-                </Button>
-                <Button size="sm" variant="outline" className="w-full" disabled={busy} onClick={onStep}>
-                  {nextActionLabel(req.status)}
-                </Button>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  云盘基线 → 获取环境到沙箱开发 → 沙箱测试 → 发布 UAT → 验收沉淀；失败自动自修（最多 2 次），耗尽转人工。
-                </p>
-              </>
-            ) : (
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                {req.status === 'done' ? '工单已验收沉淀，可提交验收反馈继续优化技能。' : '已达自修上限，等待人工处理。'}
-              </p>
-            )}
+            <DurableRunPanel key={JSON.stringify([project, req.id])} requirement={req} project={project}
+              externalEnvironment={externalEnvironment} environmentKnown={environmentKnown} externalBound={externalBound} stepBusy={busy} onStep={onStep} onLegacyRun={onRun} />
           </div>
         </section>
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft, BookOpen, Boxes, CheckCircle2, CircleAlert, Cloud, GitBranch, Inbox,
@@ -32,8 +32,9 @@ import { RuntimeConfigPanel } from './runtime-config-panel';
 import { StatusPill } from './status-pill';
 import { SystemEnvironmentPanel } from './system-environment-panel';
 import { TicketDetail } from './ticket-detail';
+import { readSoloDevLocation, writeSoloDevLocation } from './solo-dev-location';
 import {
-  chip, countStages, formatTime, matchStage, meta, muted, nextActionLabel, panel,
+  chip, countStages, formatTime, matchStage, meta, muted, panel,
   panelHead, STAGE_FILTERS, stageOf, type StageID,
 } from './solo-dev-ui';
 
@@ -105,8 +106,10 @@ const selectClass = 'h-9 rounded-md border border-input bg-background px-2.5 tex
 export function SoloDevSection() {
   const client = useQueryClient();
   const [viewMode, setViewMode] = useState('systems');
-  const [project, setProject] = useState('');
-  const [selectedId, setSelectedId] = useState('');
+  const [project, setProject] = useState(() => readSoloDevLocation()?.project ?? '');
+  const [selectedId, setSelectedId] = useState(() => readSoloDevLocation()?.ticket ?? '');
+  const [pendingExecutions, setPendingExecutions] = useState<Set<string>>(() => new Set());
+  const executionLocks = useRef(new Set<string>());
   const [activeTab, setActiveTab] = useState<WorkspaceView>('tickets');
   const [ticketView, setTicketView] = useState<TicketView>('list');
 
@@ -134,6 +137,19 @@ export function SoloDevSection() {
   const [rating, setRating] = useState('5');
   const [comment, setComment] = useState('');
 
+  useEffect(() => {
+    const restoreLocation = () => {
+      const location = readSoloDevLocation();
+      if (!location) return;
+      setProject(location.project);
+      setSelectedId(location.ticket);
+      setActiveTab('tickets');
+      setViewMode('systems');
+    };
+    window.addEventListener('hashchange', restoreLocation);
+    return () => window.removeEventListener('hashchange', restoreLocation);
+  }, []);
+
   const projects = useQuery({ queryKey: ['solo-dev', 'projects'], queryFn: soloDevApi.projects, retry: false });
   const overview = useQuery({ queryKey: ['solo-dev', 'overview', project], queryFn: () => soloDevApi.overview(project), retry: false });
   const requirements = useQuery({
@@ -154,6 +170,8 @@ export function SoloDevSection() {
     refetchOnWindowFocus: false,
   });
 
+  const runtimeConfig = useQuery({ queryKey: ['solo-dev', 'config'], queryFn: soloDevApi.config, retry: false, enabled: !!selectedId });
+
   const refreshAll = () => client.invalidateQueries({ queryKey: ['solo-dev'] });
 
   // 用写接口返回的工单即时回填列表缓存：切换详情/推进状态无需等列表重新拉取，
@@ -161,22 +179,31 @@ export function SoloDevSection() {
   const cacheRequirement = (projectKey: string, req: SoloRequirement) => {
     client.setQueryData<SoloRequirement[]>(['solo-dev', 'requirements', projectKey], (prev) => {
       if (!prev) return [req];
+      const existing = prev.find((r) => r.id === req.id);
+      if (existing && timeValue(existing.updatedAt) > timeValue(req.updatedAt)) return prev;
       return prev.some((r) => r.id === req.id)
         ? prev.map((r) => (r.id === req.id ? req : r))
         : [req, ...prev];
     });
   };
 
-  const openTicket = (id: string) => {
+  const openTicket = (id: string, ticketProject = project) => {
     setSelectedId(id);
+    writeSoloDevLocation(ticketProject, id);
     setRating('5');
     setComment('');
+  };
+
+  const closeTicket = () => {
+    setSelectedId('');
+    writeSoloDevLocation(project, '');
   };
 
   const selectSystem = (next: string) => {
     setViewMode('systems');
     setProject(next);
     setSelectedId('');
+    writeSoloDevLocation(next, '');
     setActiveTab('tickets');
     setTicketSearch('');
     setStageFilter('all');
@@ -223,23 +250,37 @@ export function SoloDevSection() {
     onError: (err) => setImError(soloDevError(err)),
   });
 
-  const step = useMutation({
-    mutationFn: (id: string) => soloDevApi.step(id, project),
-    onSuccess: (req) => {
-      cacheRequirement(project, req);
+  const keyForExecution = (projectKey: string, id: string) => JSON.stringify([projectKey, id]);
+  type ExecutionArgs = { project: string; id: string; kind: 'step' | 'run' };
+  const execute = useMutation({
+    mutationFn: (args: ExecutionArgs) => args.kind === 'step'
+      ? soloDevApi.step(args.id, args.project) : soloDevApi.run(args.id, args.project),
+    retry: false, networkMode: 'always',
+    onSuccess: (req, args) => {
+      cacheRequirement(args.project, req);
+      refreshAll();
+      if (args.kind === 'run') toast.success(req.status === 'needs_human' ? '自修已达上限，需要人工介入' : `工单已推进至「${statusLabels[req.status] ?? req.status}」`);
+    },
+    onError: (err) => {
+      toast.error(soloDevError(err));
+      // A transport failure is not proof that the Controller did not mutate.
+      // Re-read the server's state rather than automatically replaying a write.
       refreshAll();
     },
-    onError: (err) => toast.error(soloDevError(err)),
-  });
-  const run = useMutation({
-    mutationFn: () => soloDevApi.run(selectedId, project),
-    onSuccess: (req) => {
-      cacheRequirement(project, req);
-      refreshAll();
-      toast.success(req.status === 'needs_human' ? '自修已达上限，需要人工介入' : `工单已推进至「${statusLabels[req.status] ?? req.status}」`);
+    onSettled: (_result, _err, args) => {
+      const key = keyForExecution(args.project, args.id);
+      executionLocks.current.delete(key);
+      setPendingExecutions(prev => { const next = new Set(prev); next.delete(key); return next; });
     },
-    onError: (err) => toast.error(soloDevError(err)),
   });
+  const startExecution = (id: string, kind: ExecutionArgs['kind']) => {
+    const key = keyForExecution(project, id);
+    if (executionLocks.current.has(key)) return;
+    executionLocks.current.add(key);
+    setPendingExecutions(prev => new Set(prev).add(key));
+    execute.mutate({ project, id, kind });
+  };
+  const executionBusy = (id: string) => pendingExecutions.has(keyForExecution(project, id));
   const feedback = useMutation({
     mutationFn: () => soloDevApi.feedback(selectedId, { rating: Number(rating), comment: comment.trim() }, project),
     onSuccess: (entry) => {
@@ -317,7 +358,7 @@ export function SoloDevSection() {
       );
       cacheRequirement(name, req);
       setProject(name);
-      openTicket(req.id);
+      openTicket(req.id, name);
       setActiveTab('tickets');
       setSystemDialogOpen(false);
       refreshAll();
@@ -366,22 +407,22 @@ export function SoloDevSection() {
 
   const quickAction = (item: SoloRequirement, compact: boolean) => {
     if (item.status === 'done' || item.status === 'needs_human') return null;
-    const pending = step.isPending && step.variables === item.id;
+    const pending = executionBusy(item.id);
     return (
       <Button
         size="sm"
         variant="ghost"
         className={compact ? 'size-6 p-0 text-muted-foreground hover:text-foreground' : 'h-7 px-2 text-xs text-muted-foreground hover:text-foreground'}
-        aria-label={`推进工单 ${item.title}`}
-        title={nextActionLabel(item.status)}
+        aria-label={`查看执行状态 ${item.title}`}
+        title="查看工单执行状态"
         disabled={pending}
         onClick={(e) => {
           e.stopPropagation();
-          step.mutate(item.id);
+          openTicket(item.id);
         }}
       >
         {pending ? <LoaderCircle className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
-        {compact ? <span className="sr-only">{nextActionLabel(item.status)}</span> : <span>{nextActionLabel(item.status)}</span>}
+        {compact ? <span className="sr-only">查看执行状态</span> : <span>查看执行状态</span>}
       </Button>
     );
   };
@@ -980,7 +1021,7 @@ export function SoloDevSection() {
       </div>
 
       {/* 工单详情侧滑抽屉：保留列表/看板上下文（Linear issue panel / GitHub Projects side panel） */}
-      <Sheet open={!!selected} onOpenChange={(next) => { if (!next) setSelectedId(''); }}>
+      <Sheet open={!!selected} onOpenChange={(next) => { if (!next) closeTicket(); }}>
         <SheetContent
           side="right"
           showCloseButton={false}
@@ -990,7 +1031,7 @@ export function SoloDevSection() {
           {selected && (
             <>
               <div className="sticky top-0 z-10 flex items-center gap-2 border-b bg-background/95 px-3 py-2 backdrop-blur">
-                <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={() => setSelectedId('')}>
+                <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={closeTicket}>
                   <ArrowLeft className="size-3.5" /> 返回工单清单
                 </Button>
                 <span className="truncate font-mono text-xs text-muted-foreground">{selected.id}</span>
@@ -999,17 +1040,22 @@ export function SoloDevSection() {
                   variant="ghost"
                   className="ml-auto size-8"
                   aria-label="关闭详情"
-                  onClick={() => setSelectedId('')}
+                  onClick={closeTicket}
                 >
                   <X className="size-4" />
                 </Button>
               </div>
               <div className="p-4">
                 <TicketDetail
+                  key={JSON.stringify([project, selected.id])}
                   req={selected}
-                  busy={step.isPending || run.isPending}
-                  onStep={() => step.mutate(selectedId)}
-                  onRun={() => run.mutate()}
+                  project={project}
+                  externalEnvironment={!!selected.session || (!!execution?.layer && execution.layer !== 'embedded') || ['git-sandbox', 'harness'].includes(runtimeConfig.data?.effective?.execLayer ?? '')}
+                  environmentKnown={binding.isSuccess && !binding.isFetching && runtimeConfig.isSuccess && !runtimeConfig.isFetching && ['embedded', 'git-sandbox', 'harness'].includes(runtimeConfig.data?.effective?.execLayer ?? '')}
+                  externalBound={!!selected.session || (!!execution?.layer && execution.layer !== 'embedded')}
+                  busy={executionBusy(selectedId)}
+                  onStep={() => startExecution(selectedId, 'step')}
+                  onRun={() => startExecution(selectedId, 'run')}
                   rating={rating} setRating={setRating} comment={comment} setComment={setComment}
                   onFeedback={submitFeedback} feedbackBusy={feedback.isPending}
                 />

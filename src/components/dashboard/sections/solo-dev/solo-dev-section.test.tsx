@@ -2,10 +2,11 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { soloDevApi } from '@/lib/solo-dev-api';
+import { soloDevApi, type SoloDurableRun } from '@/lib/solo-dev-api';
+import { useAgentTeamsStore } from '@/lib/agentteams-store';
 import { SoloDevSection } from './solo-dev-section';
 
-type Call = { url: string; method: string; body?: unknown };
+type Call = { url: string; method: string; body?: unknown; key?: string | null };
 const calls: Call[] = [];
 
 const configView = {
@@ -46,6 +47,19 @@ let bindingExecution: Record<string, unknown> | null = null;
 let requirementsData: Array<Record<string, unknown>> = [];
 let workspaceFiles: Array<Record<string, unknown>> = [];
 let projectsData: Array<{ name: string; team: string }> = [];
+let durableStore = new Map<string, SoloDurableRun[]>();
+let admittedKeys = new Map<string, SoloDurableRun>();
+let durableGetStatus = 200;
+let durableSubmitStatus = 202;
+let loseSubmitReply = false;
+let loseCancelReply = false;
+let delaySubmit: Promise<void> | null = null;
+function runFor(project: string, requirementId: string, id = 'run-fixture'): SoloDurableRun {
+  return { id, requirementId, project, status: 'queued', createdAt: req.updatedAt, updatedAt: req.updatedAt,
+    attempt: 0, maxAttempts: 3, stepsCompleted: 0, requirementStatus: 'planned', cancelRequested: false };
+}
+function runScope(project: string, id: string) { return JSON.stringify([project, id]); }
+
 
 const req = {
   id: 'req-1', title: '为表单增加必填项校验', body: '提交时校验', source: 'demo',
@@ -58,6 +72,9 @@ const req = {
 
 function mockApi() {
   calls.length = 0;
+  useAgentTeamsStore.setState({ sessionUser: 'admin', sessionMode: 'matrix', controllerUrl: 'http://controller.test' });
+  durableStore = new Map(); admittedKeys = new Map();
+  durableGetStatus = 200; durableSubmitStatus = 202; loseSubmitReply = false; loseCancelReply = false; delaySubmit = null;
   configPayload = { ...configView };
   configPutStatus = 200;
   refineStore = [];
@@ -73,6 +90,7 @@ function mockApi() {
     const call: Call = {
       url: String(input), method: options.method ?? 'GET',
       body: options.body ? JSON.parse(String(options.body)) : undefined,
+      key: new Headers(options.headers).get('Idempotency-Key'),
     };
     calls.push(call);
     const path = call.url;
@@ -85,6 +103,33 @@ function mockApi() {
         },
         recentEvents: [], intakeExample: '请为表单增加必填项校验',
       });
+    }
+    const durableMatch = /\/solo-dev(?:\/projects\/([^/]+))?\/requirements\/([^/]+)\/runs(?:\/([^/]+))?(?:\/(cancel))?\/?$/.exec(path);
+    if (durableMatch) {
+      const [, named, requirementId, runId, cancel] = durableMatch;
+      const project = named ?? '';
+      const scope = runScope(project, requirementId);
+      const records = durableStore.get(scope) ?? [];
+      if (call.method === 'GET') {
+        if (durableGetStatus !== 200) return Response.json({ error: '后台运行不可读取' }, { status: durableGetStatus });
+        return Response.json(runId ? { run: records.find(r => r.id === runId) } : { runs: records });
+      }
+      if (cancel && runId) {
+        const run = records.find(r => r.id === runId)!;
+        run.cancelRequested = true;
+        if (loseCancelReply) throw new TypeError('Disconnected');
+        return Response.json({ run });
+      }
+      if (durableSubmitStatus !== 202) return Response.json({ error: '后台提交不允许' }, { status: durableSubmitStatus });
+      const key = scope + '/' + call.key;
+      let run = admittedKeys.get(key);
+      if (!run) {
+        run = runFor(project, requirementId, 'run-' + String(admittedKeys.size + 1));
+        durableStore.set(scope, [run, ...records]); admittedKeys.set(key, run);
+      }
+      if (delaySubmit) await delaySubmit;
+      if (loseSubmitReply) throw new TypeError('Disconnected');
+      return Response.json({ run }, { status: 202 });
     }
     if (call.method === 'GET' && path.includes('/requirements')) return Response.json({ requirements: requirementsData });
     if (call.method === 'GET' && path.includes('/skills')) {
@@ -176,7 +221,7 @@ afterAll(() => {
   if (originalScrollIntoView) HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
   else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); localStorage.clear(); useAgentTeamsStore.setState({ sessionUser: null, sessionMode: null }); vi.unstubAllGlobals(); });
 
 describe('一人开发团队页面', () => {
   it('默认进入工单清单：阶段筛选、搜索与清除筛选', async () => {
@@ -341,13 +386,15 @@ describe('一人开发团队页面', () => {
 
   it('待入沙箱工单的动作按钮为「获取环境到沙箱」并推进状态', async () => {
     mockApi();
+    configPayload = { ...configView, effective: { ...configView.effective, execLayer: 'embedded' } };
     requirementsData = [{ ...req, status: 'planned', timeline: [], session: undefined }];
     view();
     await screen.findByText('工单清单 (1)');
     fireEvent.click(await screen.findByRole('button', { name: '工单 为表单增加必填项校验' }));
-    expect(await screen.findByRole('button', { name: '获取环境到沙箱' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '获取环境到沙箱（同步单步）' })).toBeInTheDocument();
     expect(screen.getByText(/下一步从云盘基线获取环境到沙箱工作区并开始修复/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '获取环境到沙箱' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '获取环境到沙箱（同步单步）' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '获取环境到沙箱（同步单步）' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.includes('/requirements/req-1/step'))).toBe(true));
   });
 
@@ -475,7 +522,7 @@ describe('一人开发团队页面', () => {
     expect(screen.getByLabelText('技能精炼提案器')).toHaveValue('heuristic');
   });
 
-  it('看板视图：按阶段分列展示工单，行内快捷推进无需打开详情', async () => {
+  it('看板视图：按阶段分列展示工单，快捷操作必须先读取详情', async () => {
     mockApi();
     requirementsData = [
       { ...req, id: 'req-plan', title: '待入沙箱工单', status: 'planned', timeline: [] },
@@ -490,9 +537,10 @@ describe('一人开发团队页面', () => {
     expect(screen.getByRole('button', { name: '工单 待入沙箱工单' })).toBeInTheDocument();
     expect(screen.queryByText('共 2 个工单')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '推进工单 待入沙箱工单' }));
-    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.includes('/requirements/req-plan/step'))).toBe(true));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看执行状态 待入沙箱工单' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(await screen.findByText('服务端暂无后台运行记录。')).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'POST' && c.url.includes('/requirements/req-plan/step'))).toBe(false);
   });
 
   it('运行配置：展示降级告警，harness 缺适配器提交前提示，409 显示并发冲突', async () => {
@@ -530,5 +578,146 @@ describe('soloDevApi', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ message: '需求标题不能为空' }, { status: 400 })));
     await expect(soloDevApi.create({ title: '' })).rejects.toThrow('需求标题不能为空');
     vi.unstubAllGlobals();
+  });
+});
+
+describe('持久化后台运行：服务端状态恢复与幂等操作', () => {
+  async function openPlanned(external = false) {
+    if (!external) configPayload = { ...configView, effective: { ...configView.effective, execLayer: 'embedded' } };
+    requirementsData = [{ ...req, status: 'planned', timeline: [] }];
+    const ui = view();
+    fireEvent.click(await screen.findByRole('button', { name: '工单 为表单增加必填项校验' }));
+    await screen.findByText('服务端暂无后台运行记录。');
+    if (!external) await waitFor(() => expect(screen.getByRole('button', { name: '提交后台运行' })).toBeEnabled());
+    return ui;
+  }
+  const submissions = () => calls.filter(c => c.method === 'POST' && /\/runs\/?$/.test(c.url));
+  it('提交回执丢失后关闭页面并重新打开，使用同一幂等编号恢复唯一后台任务', async () => {
+    mockApi();
+    const ui = await openPlanned();
+    loseSubmitReply = true;
+    fireEvent.click(screen.getByRole('button', { name: '提交后台运行' }));
+    await screen.findByText(/提交回执未确认/);
+    expect(submissions()).toHaveLength(1);
+    const firstKey = submissions()[0].key;
+    expect(firstKey).toMatch(/^run-intent-/);
+    expect(window.location.hash).toContain('ticket=req-1');
+    ui.unmount();
+    loseSubmitReply = false;
+    view();
+    // New QueryClient and no selected ticket state; restore only from URL + server.
+    expect(await screen.findByText('run-1')).toBeInTheDocument();
+    expect(await screen.findByText(/尚有提交编号等待确认/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: '使用原编号重新获取回执' }));
+    await waitFor(() => expect(submissions()).toHaveLength(2));
+    expect(submissions()[1].key).toBe(firstKey);
+    expect(admittedKeys.size).toBe(1);
+    await waitFor(() => expect(screen.queryByText(/尚有提交编号等待确认/)).not.toBeInTheDocument());
+    expect(screen.getByText('等待执行')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '获取环境到沙箱（同步单步）' })).toBeDisabled();
+  });
+
+  it('重复点击仅发送一次请求，切换项目后晚到回执不污染另一项目', async () => {
+    mockApi();
+    const ui = await openPlanned();
+    let resolveSubmit!: () => void;
+    delaySubmit = new Promise<void>(resolve => { resolveSubmit = resolve; });
+    const submit = screen.getByRole('button', { name: '提交后台运行' });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    await waitFor(() => expect(submissions()).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: '关闭详情' }));
+    fireEvent.click(screen.getByRole('button', { name: '系统 web' }));
+    fireEvent.click(await screen.findByRole('button', { name: '工单 为表单增加必填项校验' }));
+    expect(await screen.findByText('服务端暂无后台运行记录。')).toBeInTheDocument();
+    resolveSubmit();
+    await waitFor(() => expect(screen.getByRole('button', { name: '提交后台运行' })).toBeEnabled());
+    expect(screen.queryByText('run-1')).not.toBeInTheDocument();
+    expect(window.location.hash).toContain('project=web');
+    expect(submissions()).toHaveLength(1);
+    expect(submissions()[0].url).not.toContain('/projects/web/');
+    ui.unmount();
+    view();
+    expect(await screen.findByText('服务端暂无后台运行记录。')).toBeInTheDocument();
+    expect(window.location.hash).toContain('project=web');
+  });
+
+  it('取消回执丢失只能查询同一运行，服务端确认后才显示已取消', async () => {
+    mockApi();
+    await openPlanned();
+    fireEvent.click(screen.getByRole('button', { name: '提交后台运行' }));
+    expect(await screen.findByText('run-1')).toBeInTheDocument();
+    loseCancelReply = true;
+    fireEvent.click(await screen.findByRole('button', { name: '取消运行 run-1' }));
+    expect(await screen.findByText(/取消回执未确认/)).toBeInTheDocument();
+    expect(await screen.findByText('已请求取消，等待后台确认')).toBeInTheDocument();
+    expect(screen.queryByText('已取消')).not.toBeInTheDocument();
+    const run = durableStore.get(runScope('', 'req-1'))![0];
+    run.status = 'cancelled'; run.finishedAt = req.updatedAt;
+    fireEvent.click(screen.getByRole('button', { name: '刷新后台运行' }));
+    expect(await screen.findByText('已取消')).toBeInTheDocument();
+    expect(calls.filter(c => c.method === 'POST' && c.url.includes('/cancel'))).toHaveLength(1);
+  });
+
+  it('服务端完成仅表示内嵌闭环和技能草稿，不声称共享技能已发布', async () => {
+    mockApi();
+    await openPlanned();
+    fireEvent.click(screen.getByRole('button', { name: '提交后台运行' }));
+    expect(await screen.findByText('run-1')).toBeInTheDocument();
+    const run = durableStore.get(runScope('', 'req-1'))![0];
+    run.status = 'succeeded'; run.requirementStatus = 'done'; run.skillPublicationPending = true;
+    await waitFor(() => expect(screen.getByRole('button', { name: '刷新后台运行' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '刷新后台运行' }));
+    expect(await screen.findByText('技能草稿已持久化，尚未发布共享技能库。')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '提交后台运行' })).not.toBeInTheDocument();
+  });
+
+  it('全局启用外部运行但项目未绑定时，不提交后台或同步运行', async () => {
+    mockApi();
+    await openPlanned(true);
+    expect(await screen.findByText(/请先绑定项目运行环境/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '提交后台运行' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '外部环境同步流转（非持久化）' })).toBeDisabled();
+    expect(submissions()).toHaveLength(0);
+  });
+
+  it('权限拒绝不自动回退同步提交，也不伪造成功', async () => {
+    mockApi();
+    await openPlanned();
+    durableSubmitStatus = 403;
+    fireEvent.click(screen.getByRole('button', { name: '提交后台运行' }));
+    expect(await screen.findByText(/后台提交被拒绝/)).toBeInTheDocument();
+    expect(submissions()).toHaveLength(1);
+    expect(admittedKeys.size).toBe(0);
+    expect(screen.queryByText(/尚有提交编号等待确认/)).not.toBeInTheDocument();
+    expect(calls.some(c => c.method === 'POST' && /\/(step|run)\/?$/.test(c.url))).toBe(false);
+  });
+
+  it('旧 Controller 返回 404 时提示升级，不转入旧同步运行', async () => {
+    mockApi();
+    requirementsData = [{ ...req, status: 'planned' }];
+    durableGetStatus = 404;
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: '工单 为表单增加必填项校验' }));
+    expect(await screen.findByText(/Controller 已升级支持后台运行接口/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '提交后台运行' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '获取环境到沙箱（同步单步）' })).toBeDisabled();
+    expect(submissions()).toHaveLength(0);
+  });
+
+  it('待人工核对和无权限读取会阻止重复提交', async () => {
+    mockApi();
+    requirementsData = [{ ...req, status: 'planned' }];
+    durableStore.set(runScope('', 'req-1'), [{ ...runFor('', 'req-1'), status: 'needs_review' }]);
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: '工单 为表单增加必填项校验' }));
+    expect(await screen.findByText(/存在待人工核对的运行/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '提交后台运行' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '获取环境到沙箱（同步单步）' })).toBeDisabled();
+    durableGetStatus = 403;
+    fireEvent.click(screen.getByRole('button', { name: '刷新后台运行' }));
+    expect(await screen.findByText(/无法确认后台运行状态/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '提交后台运行' })).toBeDisabled();
+    expect(submissions()).toHaveLength(0);
   });
 });

@@ -471,3 +471,55 @@ describe('enterprise proxy route authorization', () => {
     expect(upstream).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('durable SoloDev run proxy contract', () => {
+  it('preserves default and named project paths, 202 admission/200 replay and idempotency only on submission', async () => {
+    const cookie = sessionCookie('admin', 1, { kind: 'matrix', token: 'admin-fixture' });
+    const accepted = { run: { id: 'run-1', status: 'queued' } };
+    for (const prefix of [['solo-dev'], ['solo-dev', 'projects', 'web']]) {
+      const parts = [...prefix, 'requirements', 'req-1', 'runs'];
+      for (const status of [202, 200]) {
+        upstream.mockResolvedValueOnce(Response.json(accepted, { status }));
+        const response = await POST(req(parts.join('/'), { method: 'POST', cookie, headers: { ...sameOrigin, 'Idempotency-Key': 'intent:one', 'x-client-extra': 'drop' } }), ctx(...parts));
+        expect(response.status).toBe(status);
+        expect(await response.json()).toEqual(accepted);
+        expect(upstream.mock.calls.at(-1)?.[0]).toBe('http://controller/api/v1/enterprise/' + parts.join('/'));
+        expect(upstream.mock.calls.at(-1)?.[1].headers).toEqual({
+          'Content-Type': 'application/json', Authorization: 'Bearer admin-fixture', 'Idempotency-Key': 'intent:one',
+        });
+      }
+      for (const [method, suffix] of [['GET', []], ['GET', ['run-1']], ['POST', ['run-1', 'cancel']]] as const) {
+        upstream.mockResolvedValueOnce(Response.json(accepted));
+        const route = [...parts, ...suffix];
+        const handler = method === 'GET' ? GET : POST;
+        const response = await handler(req(route.join('/'), { method, cookie, headers: { ...sameOrigin, 'Idempotency-Key': 'must-not-forward' } }), ctx(...route));
+        expect(response.status).toBe(200);
+        expect(upstream.mock.calls.at(-1)?.[0]).toBe('http://controller/api/v1/enterprise/' + route.join('/'));
+        expect(upstream.mock.calls.at(-1)?.[1].headers).not.toHaveProperty('Idempotency-Key');
+      }
+    }
+  });
+
+  it('denies anonymous, members, malformed keys and unapproved subroutes without upstream calls', async () => {
+    const route = ['solo-dev', 'requirements', 'req-1', 'runs'];
+    expect((await POST(req(route.join('/'), { method: 'POST', headers: { ...sameOrigin, 'Idempotency-Key': 'valid' } }), ctx(...route))).status).toBe(401);
+    const member = sessionCookie('bob', 2, { kind: 'matrix', token: 'member-fixture' });
+    expect((await GET(req(route.join('/'), { cookie: member, headers: sameOrigin }), ctx(...route))).status).toBe(403);
+    expect((await POST(req(route.join('/'), { method: 'POST', cookie: member, headers: { ...sameOrigin, 'Idempotency-Key': 'valid' } }), ctx(...route))).status).toBe(403);
+    const admin = sessionCookie();
+    for (const key of ['', '.invalid', 'contains space', 'x'.repeat(129)]) {
+      expect((await POST(req(route.join('/'), { method: 'POST', cookie: admin, headers: { ...sameOrigin, ...(key ? { 'Idempotency-Key': key } : {}) } }), ctx(...route))).status).toBe(400);
+    }
+    expect((await POST(req(route.join('/') + '/run-1/retry', { method: 'POST', cookie: admin, headers: sameOrigin }), ctx(...route, 'run-1', 'retry'))).status).toBe(404);
+    expect((await GET(req(route.join('/') + '/run-1/cancel', { cookie: admin, headers: sameOrigin }), ctx(...route, 'run-1', 'cancel'))).status).toBe(404);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('never retries a lost upstream submission response and leaves reconciliation to the same key', async () => {
+    const route = ['solo-dev', 'requirements', 'req-1', 'runs'];
+    upstream.mockRejectedValueOnce(new Error('response lost'));
+    const result = await POST(req(route.join('/'), { method: 'POST', cookie: sessionCookie(), headers: { ...sameOrigin, 'Idempotency-Key': 'same-intent' } }), ctx(...route));
+    expect(result.status).toBe(502);
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+});

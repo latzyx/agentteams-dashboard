@@ -18,6 +18,8 @@ const syncSourceID = '[a-z0-9]([a-z0-9-]{0,63}[a-z0-9])?';
 // ^[a-z][a-z0-9-]{2,63}$；路径式寻址 solo-dev/projects/<project>/… 与旧路由一一对应。
 const soloProject = '[a-z][a-z0-9-]{2,63}';
 const soloBase = 'solo-dev\/(projects\/' + soloProject + '\/)?';
+const soloRuns = soloBase + 'requirements/' + taskID + '/runs';
+const submitSoloRun = new RegExp('^' + soloRuns + '$');
 const operations: Record<string, RegExp> = {
   GET: new RegExp(
     '^(me|organization|resources|sessions|autoscale|endpoints|cloud|cloud\/vpcs\/[a-zA-Z0-9_-]+\/connectivity|remote-agents|images|mcp|mcp\/[a-z0-9-]+\/tools|im\/options|im\/channels|im\/channels\/' +
@@ -41,6 +43,7 @@ const operations: Record<string, RegExp> = {
       '\/git\/(status|diff)|solo-dev\/config|solo-dev\/projects|' + soloBase +
       '(overview|requirements|skills|learning|workspace|binding|refine(\/' + taskID + ')?)|solo-dev\/(projects\/' + soloProject + '\/)?requirements\/' +
       taskID +
+      '|' + soloRuns + '(/' + taskID + ')?' +
       '|sync-sources|sync-sources\/' +
       syncSourceID +
       '|sync-sources\/' +
@@ -56,7 +59,7 @@ const operations: Record<string, RegExp> = {
       soloProject +
       '\/)?requirements\/' +
       taskID +
-      '\/(step|run|feedback))$',
+      '/(step|run|feedback)|' + soloRuns + '(/' + taskID + '/cancel)?)$',
   ),
   DELETE: new RegExp(
     '^(sessions\/[a-f0-9]{32}|cloud\/vpcs\/[a-zA-Z0-9_-]+|remote-agents\/[a-z0-9-]+|images\/[a-z0-9-]+|im\/channels\/' +
@@ -179,10 +182,16 @@ async function forward(
   try {
     const body = method === 'POST' || method === 'PUT' ? await readBoundedBody(request, limit) : undefined;
     const query = allowedQuery(request, path).toString().replace(/\+/g, '%20');
+    const upstreamHeaders: Record<string, string> = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token };
+    if (method === 'POST' && submitSoloRun.test(path)) {
+      const key = request.headers.get('idempotency-key');
+      if (!key || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(key)) return Response.json({ error: '后台执行必须提供有效的 Idempotency-Key' }, { status: 400, headers });
+      upstreamHeaders['Idempotency-Key'] = key;
+    }
     const upstream = await fetch(upstreamURL(path) + (query ? '?' + query : ''), {
       method,
       body,
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      headers: upstreamHeaders,
       cache: 'no-store',
       redirect: 'error',
       signal: AbortSignal.any([
