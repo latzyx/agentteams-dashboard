@@ -1,5 +1,5 @@
 'use client';
-import {useState,type KeyboardEvent} from 'react';
+import {useLayoutEffect,useRef,useState,type KeyboardEvent} from 'react';
 import {ArrowLeft,CheckCircle2,Code2,GitBranch,History,ListChecks,PanelRightOpen,RefreshCw,Route} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
@@ -17,13 +17,23 @@ const phaseIndexes={prepare:0,execute:1,freeze:2,review:3,deliver:4,done:5,block
 export function AgentLoopWorkspace({req,project,onBack,onDrawer,onRefresh,refreshing=false}:{req:SoloRequirement;project:string;onBack:()=>void;onDrawer:()=>void;onRefresh:()=>void;refreshing?:boolean}){
  const {view,query}=useCollaborationView(project,req.id,true),record=view?.collaboration;
  const [detail,setDetail]=useState<LoopDetail>('run');
+ const summaryRef=useRef<HTMLElement>(null),navRef=useRef<HTMLElement>(null);
+ // Both sticky elements share the page scroller. Measure the real, wrapping
+ // summary rather than giving the sidebar a fixed top that can hide its tabs.
+ useLayoutEffect(()=>{
+  const header=summaryRef.current,nav=navRef.current;if(!header||!nav)return;
+  const measure=()=>{const height=Math.ceil(header.getBoundingClientRect().height);if(height>0)nav.style.setProperty('--loop-nav-offset',`${height+12}px`);};
+  measure();const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure);observer?.observe(header);
+  window.addEventListener('resize',measure);
+  return()=>{observer?.disconnect();window.removeEventListener('resize',measure);};
+ },[]);
  const reqFinal=['done','needs_human','approved_for_delivery','awaiting_review'].includes(req.status);
  const state=deriveLoopState(req,record,reqFinal||query.isSuccess&&!query.isError,view);
  const activeIndex=phaseIndexes[state.phase],d=req.delivery;
  const keydown=(e:KeyboardEvent<HTMLButtonElement>,index:number)=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return;e.preventDefault();const i=e.key==='Home'?0:e.key==='End'?tabs.length-1:(index+(e.key==='ArrowRight'||e.key==='ArrowDown'?1:-1)+tabs.length)%tabs.length;setDetail(tabs[i].id);document.getElementById('loop-detail-tab-'+tabs[i].id)?.focus();};
  const tone=state.phase==='done'?'text-status-done':state.phase==='blocked'||state.phase==='unknown'?'text-status-waiting':'text-foreground';
  return <section aria-label="一人团队独立工作台" className="min-w-0 space-y-4 pb-6 text-sm">
-  <header className="sticky top-0 z-20 space-y-2 rounded-lg border border-border bg-background/95 p-3 backdrop-blur supports-[backdrop-filter]:bg-background/90">
+  <header ref={summaryRef} className="sticky top-0 z-20 space-y-2 rounded-lg border border-border bg-background/95 p-3 backdrop-blur supports-[backdrop-filter]:bg-background/90">
    <div className="flex flex-wrap items-center gap-2">
     <Button variant="ghost" size="sm" className="px-1" onClick={onBack}><ArrowLeft className="size-4"/>返回工单清单</Button>
     <span className="min-w-0 truncate text-xs text-muted-foreground">{project} / {req.id}</span>
@@ -38,7 +48,7 @@ export function AgentLoopWorkspace({req,project,onBack,onDrawer,onRefresh,refres
    <ol aria-label="确认的工单生命周期" className="grid grid-cols-6 gap-1 text-center text-[11px] sm:text-xs">{phaseNames.map((label,i)=><li className={'min-w-0 rounded px-1 py-1 '+(activeIndex===i?'bg-primary/10 font-semibold text-foreground':activeIndex>i?'bg-muted/55 text-status-done':'text-muted-foreground')} key={label} aria-current={activeIndex===i?'step':undefined}>{activeIndex>i&&<CheckCircle2 className="mr-0.5 inline size-3" aria-hidden/>}{label}</li>)}</ol>
   </header>
   <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[12rem_minmax(0,1fr)]">
-   <nav aria-label="工作台详情导航" className="min-w-0 rounded-lg border p-1.5 lg:sticky lg:top-44 lg:p-2">
+   <nav ref={navRef} aria-label="工作台详情导航" className="min-w-0 rounded-lg border p-1.5 lg:sticky lg:top-[var(--loop-nav-offset,16rem)] lg:p-2">
     <div role="tablist" aria-label="工单详情视图" className="flex min-w-0 gap-1 overflow-x-auto lg:grid lg:grid-cols-1 lg:overflow-visible">{tabs.map((t,i)=><button type="button" id={'loop-detail-tab-'+t.id} role="tab" aria-selected={detail===t.id} tabIndex={detail===t.id?0:-1} aria-controls="loop-detail-panel" onKeyDown={e=>keydown(e,i)} onClick={()=>setDetail(t.id)} key={t.id} className={'flex min-w-0 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-2.5 text-left text-xs lg:shrink lg:whitespace-normal focus-visible:ring-2 focus-visible:ring-ring '+(detail===t.id?'bg-primary/10 font-semibold text-foreground':'text-muted-foreground hover:bg-muted/50')}><t.icon className="size-4 shrink-0"/><span>{t.label}</span></button>)}</div>
     {record&&<details className="hidden border-t p-2 text-xs lg:block"><summary className="cursor-pointer text-muted-foreground">任务编号与实际调用</summary><p className="mt-1 break-all font-mono">{record.id}</p><CopyButton text={record.id} label="复制实际 Agent Loop 编号"/>{record.objective&&<p>已记录模型尝试 {record.objective.usedCalls}/{record.objective.maxCalls}</p>}</details>}
    </nav>

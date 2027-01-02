@@ -129,7 +129,7 @@ export const pageDescriptions: Record<string, string> = {
   artifacts: '浏览、预览和下载项目任务的交付文件。',
   'coding-runs': '查看编码执行记录、结果和原始日志。',
   'durable-task-center': '集中查看一人团队持久化后台运行、任务状态、工单归属和处理结果。',
-  'solo-dev': '一人团队：按系统管理工单；默认云盘工作区（无需 Git），按需获取环境到沙箱开发测试，发布 UAT 验收后沉淀技能。',
+  'solo-dev': '一人团队：按系统管理工单，依据实际工具证据、具名审核与受控交付沉淀能力。',
   models: '管理模型连接、AI 路由、访问凭证和限流策略。',
   tools: '登记和验证 MCP 服务，管理 Agent 的使用授权。',
   skills: '查看、上传和分发工作区技能。',

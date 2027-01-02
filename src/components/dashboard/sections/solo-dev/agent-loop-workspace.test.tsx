@@ -22,6 +22,19 @@ function draw(record=c){
 beforeEach(()=>{q.mockReset();reqq.mockReset();back.mockReset();drawer.mockReset();refresh.mockReset();useAgentTeamsStore.setState({sessionUser:'bob',sessionMode:'matrix',controllerUrl:'http://controller.test'});});
 afterEach(cleanup);
 describe('V15 one selected actual workspace detail',()=>{
+ it('positions sticky desktop navigation below the measured summary and adjusts when it wraps',async()=>{
+  let height=212;
+  const original=HTMLElement.prototype.getBoundingClientRect;
+  // eslint-disable-next-line no-unused-vars -- TypeScript's explicit this parameter is used by the mock.
+  const rect=vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){
+   if(this.tagName==='HEADER')return {x:0,y:0,top:0,left:0,right:800,bottom:height,width:800,height,toJSON:()=>({})};
+   return original.call(this);
+  });
+  try{draw();const nav=await screen.findByRole('navigation',{name:'工作台详情导航'});expect(nav.style.getPropertyValue('--loop-nav-offset')).toBe('224px');
+   height=286;fireEvent(window,new Event('resize'));expect(nav.style.getPropertyValue('--loop-nav-offset')).toBe('298px');
+   expect(screen.getByRole('tab',{name:'执行过程'})).toBeVisible();expect(screen.getByRole('tab',{name:'代码与测试'})).toBeInTheDocument();
+  }finally{rect.mockRestore();}
+ });
  it('uses published parent receipt instead of stale model next step and swaps one visible detail',async()=>{
   draw();
   expect(await screen.findByText('隔离候选已交付',{exact:true})).toBeVisible();
