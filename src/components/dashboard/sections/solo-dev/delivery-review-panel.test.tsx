@@ -4,6 +4,7 @@ import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {DeliveryReviewPanel} from './delivery-review-panel';
 import {useAgentTeamsStore} from '@/lib/agentteams-store';
+import {ApiError} from '@/lib/api-error';
 import {soloDevApi,type SoloRequirement} from '@/lib/solo-dev-api';
 
 const rev='a'.repeat(64);
@@ -41,7 +42,7 @@ describe('SoloDev delivery review',()=>{
   review.mockRejectedValue(new Error('lost reply'));draw();
   const button=await screen.findByRole('button',{name:'驳回证据'});await waitFor(()=>expect(button).toBeEnabled());fireEvent.click(button);
   fireEvent.click(screen.getByRole('button',{name:'确认审核'}));
-  expect(await screen.findByText(/审核未确认或服务端拒绝/)).toBeInTheDocument();
+  expect(await screen.findByText(/操作未确认或服务端拒绝/)).toBeInTheDocument();
   expect(button).toBeDisabled();expect(review).toHaveBeenCalledTimes(1);
  });
  it('rejection closes the same frozen evidence without automatic rework',async()=>{
@@ -60,7 +61,7 @@ describe('SoloDev delivery review',()=>{
   });
   draw();const button=await screen.findByRole('button',{name:'审核通过'});await waitFor(()=>expect(button).toBeEnabled());fireEvent.click(button);
   fireEvent.click(screen.getByRole('button',{name:'确认审核'}));
-  expect(await screen.findByText(/审核未确认或服务端拒绝/)).toBeInTheDocument();
+  expect(await screen.findByText(/操作未确认或服务端拒绝/)).toBeInTheDocument();
   expect(screen.queryByText(/独立审核通过且服务器读回一致/)).not.toBeInTheDocument();
   expect(review).toHaveBeenCalledTimes(1);
  });
@@ -68,6 +69,13 @@ describe('SoloDev delivery review',()=>{
   value.status='done';delete value.delivery;draw();
   expect(await screen.findByText(/没有版本化交付证据/)).toBeInTheDocument();
   expect(screen.queryByRole('button',{name:'审核通过'})).not.toBeInTheDocument();
+ });
+ it('hides previously read evidence when current authorization is denied',async()=>{
+  draw();expect(await screen.findByText('src/test.js')).toBeInTheDocument();
+  query.mockRejectedValue(new ApiError('forbidden',403,'/requirement'));
+  fireEvent.click(screen.getByRole('button',{name:'刷新证据'}));
+  expect(await screen.findByText(/已隐藏此前读取的证据/)).toBeInTheDocument();
+  expect(screen.queryByText('src/test.js')).not.toBeInTheDocument();
  });
  it('mismatched hash or invalid data fails closed',async()=>{
   value.delivery!.files![0].sha256='invalid';draw();

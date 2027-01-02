@@ -65,9 +65,10 @@ export function DurableRunPanel({
     return () => window.removeEventListener('storage', onStorage);
   }, [scope]);
 
+  const localFixture=requirement.delivery?.mode==='local_verified_fixture';
   const query = useQuery({
     queryKey: runQuery(scope),
-    enabled: !!scope.user,
+    enabled: !!scope.user && !localFixture,
     queryFn: ({ signal }) => soloDevApi.durableRuns(scope.requirement, scope.project, signal),
     staleTime: 0, retry: false, refetchOnMount: 'always', refetchOnReconnect: 'always', refetchOnWindowFocus: 'always',
     refetchInterval: q => {
@@ -79,8 +80,8 @@ export function DurableRunPanel({
   });
   const runs = query.data ?? [];
   const blocking = runs.some(isDurableRunBlocking);
-  const requirementsEnd = ['done','needs_human','awaiting_review','delivered'].includes(requirement.status)
-    || runs[0]?.status === 'succeeded' || ['done','needs_human','awaiting_review','delivered'].includes(runs[0]?.requirementStatus??'');
+  const requirementsEnd = ['done','needs_human','awaiting_review','delivered','approved_for_delivery'].includes(requirement.status)
+    || runs[0]?.status === 'succeeded' || ['done','needs_human','awaiting_review','delivered','approved_for_delivery'].includes(runs[0]?.requirementStatus??'');
   const authoritative = query.isSuccess && !query.isError && !query.isFetching && !query.isPaused;
   const fingerprint = runs.map(r => r.id + ':' + r.status + ':' + r.stepsCompleted + ':' + r.requirementStatus).join('|');
   useEffect(() => {
@@ -180,6 +181,7 @@ export function DurableRunPanel({
     cancel.mutate({ scope, runId: run.id });
   };
 
+  if(localFixture) return <section aria-label="受控本地项目执行" className="space-y-2 text-xs"><h3 className="font-semibold">受控本地项目执行</h3><p className="rounded border bg-muted/30 p-2">该工单使用管理员预配置的受控本地 Git 项目；验证与交付在主栏独立证据面板办理，不使用内嵌后台任务或旧同步流转。</p></section>;
   return (
     <section className="space-y-3" aria-label="持久化后台执行">
       <div className="flex items-center justify-between gap-2">

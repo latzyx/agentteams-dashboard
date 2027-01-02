@@ -8,6 +8,7 @@ export type RequirementStatus =
   | 'verifying'
   | 'delivered'
   | 'awaiting_review'
+  | 'approved_for_delivery'
   | 'done'
   | 'needs_human';
 
@@ -69,9 +70,15 @@ export interface SoloExecSession {
   generation?: number;
 }
 
+export interface SoloLocalVerificationRun {exitCode:number;passed:boolean;outputSha256:string;durationMs:number;total:number;passedCases:number;failedCases:number;failureEntries:number;errorEntries:number;skipped:number;activeCount?:number;overdueCount?:number;contextPrecision?:number;minutes4_1Seconds?:number;hours4_1Plus30sSeconds?:number;upstreamTotal?:number;upstreamPassed?:number;upstreamFailures?:number;upstreamErrors?:number;upstreamSkipped?:number;sample?:{label:string;value:number|string}[];}
+
 export interface SoloDeliveryEvidence {
   state: 'draft' | 'awaiting_review' | 'approved' | 'rejected' | 'blocked';
-  mode: 'embedded_demo' | 'external_unverified';
+  mode: 'embedded_demo' | 'external_unverified' | 'local_verified_fixture';
+  localCase?:string;
+  git?: { baseSha:string; headSha:string; baseTreeSha:string; treeSha:string; candidateBranch:string; diffSha256:string; changedFiles:string[]; configDigest:string;sourceRepository?:string;baseBranch?:string;license?:string };
+  verification?: {baseline:SoloLocalVerificationRun;candidate:SoloLocalVerificationRun;verifierSha256:string;suite?:string;command:'python-stdlib-fixture-v1'};
+  publication?: {status:'published'|'pending'|'unknown';ref?:string;headSha?:string;actor?:string;at?:string};
   revision?: string;
   author?: string;
   contributors?: string[];
@@ -318,6 +325,7 @@ export const statusLabels: Record<RequirementStatus, string> = {
   verifying: '沙箱测试',
   delivered: '历史交付记录',
   awaiting_review: '待证据审核',
+  approved_for_delivery: '已审核 · 待受控交付',
   done: '流程结束',
   needs_human: '待人工',
 };
@@ -350,6 +358,8 @@ export const timelineActionLabels: Record<string, string> = {
   awaiting_review: '提交证据审核',
   'delivery-approved': '证据审核通过',
   'delivery-rejected': '证据审核驳回',
+  local_fixture_verified: '真实本地项目验收',
+  local_fixture_published: '隔离候选引用交付',
   needs_human: '转人工处理',
   feedback: '验收反馈',
   'exec-open': '打开执行会话',
@@ -500,6 +510,8 @@ export const soloDevApi = {
     (await soloRequest<{ requirements: SoloRequirement[] }>(scoped('requirements', project))).requirements,
   requirement: (id: string, project?: string, signal?: AbortSignal) =>
     soloRequest<SoloRequirement>(scoped('requirements/' + encodeURIComponent(id), project), { signal }),
+  verifyLocal: (id:string,project:string) => post<SoloRequirement>(scoped('requirements/' + encodeURIComponent(id) + '/verify-local',project),{}),
+  deliverLocal: (id:string,project:string,revision:string) => post<SoloRequirement>(scoped('requirements/' + encodeURIComponent(id) + '/deliver-local',project),{revision}),
   reviewDelivery: (id: string, project: string, revision: string, decision: 'approve' | 'reject') =>
     post<SoloRequirement>(scoped('requirements/' + encodeURIComponent(id) + '/review', project), { revision, decision }),
   create: (body: { title: string; body?: string; tags?: string[]; priority?: string }, project?: string) =>

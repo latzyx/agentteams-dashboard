@@ -421,6 +421,19 @@ describe('enterprise proxy route authorization', () => {
     expect(upstream).toHaveBeenCalledTimes(19);
   });
 
+  it('scopes fixed local verification and delivery to named projects and admin requests', async () => {
+    const admin=sessionCookie('admin',1), member=sessionCookie('bob',2,{kind:'matrix',token:'syt_bob'});
+    for(const action of ['verify-local','deliver-local']){
+      const parts=['solo-dev','projects','web','requirements','req-1',action];
+      upstream.mockResolvedValueOnce(Response.json({id:'req-1'}));
+      expect((await POST(req(parts.join('/'),{method:'POST',cookie:admin,headers:sameOrigin,body:'{}'}),ctx(...parts))).status).toBe(200);
+      expect((await POST(req(parts.join('/'),{method:'POST',cookie:member,headers:sameOrigin,body:'{}'}),ctx(...parts))).status).toBe(403);
+      const root=['solo-dev','requirements','req-1',action];
+      expect((await POST(req(root.join('/'),{method:'POST',cookie:admin,headers:sameOrigin,body:'{}'}),ctx(...root))).status).toBe(404);
+    }
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+
   it('whitelists solo-dev runtime config read/write for admins only', async () => {
     const admin = sessionCookie('admin', 1);
     const member = sessionCookie('bob', 2, { kind: 'matrix', token: 'syt_bob' });

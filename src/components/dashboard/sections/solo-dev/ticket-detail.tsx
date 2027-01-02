@@ -41,6 +41,7 @@ function lifecycleNote(status: SoloRequirement['status']): string {
     case 'working': return '流程进入执行阶段；实际效果取决于记录的证据。';
     case 'verifying': return '流程进入检查阶段，不代表真实业务回归通过。';
     case 'awaiting_review': return '冻结证据等待独立审核，不代表发布。';
+    case 'approved_for_delivery': return '候选证据已审核；尚未确认独立交付镜像写入。';
     case 'delivered': return '历史交付阶段不代表真实 UAT 或已人工验收。';
     case 'done': return '流程已结束；仅以证据审核记录确认范围，不代表外部部署、合并或安装。';
     default: return '流程已阻塞，等待人工核对，不自动继续。';

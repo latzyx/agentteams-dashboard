@@ -60,7 +60,7 @@ const operations: Record<string, RegExp> = {
       soloProject +
       '\/)?requirements\/' +
       taskID +
-      '/(step|run|feedback|review)|' + soloRuns + '(/' + taskID + '/cancel)?)$',
+      '/(step|run|feedback|review)|solo-dev\\/projects\\/' + soloProject + '\\/requirements\\/' + taskID + '/(verify-local|deliver-local)|' + soloRuns + '(/' + taskID + '/cancel)?)$',
   ),
   DELETE: new RegExp(
     '^(sessions\/[a-f0-9]{32}|cloud\/vpcs\/[a-zA-Z0-9_-]+|remote-agents\/[a-z0-9-]+|images\/[a-z0-9-]+|im\/channels\/' +

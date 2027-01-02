@@ -38,7 +38,7 @@ import {
   panelHead, STAGE_FILTERS, stageOf, type StageID,
 } from './solo-dev-ui';
 
-const ACTIVE_STATUSES: RequirementStatus[] = ['intake', 'planned', 'working', 'verifying', 'delivered', 'awaiting_review'];
+const ACTIVE_STATUSES: RequirementStatus[] = ['intake', 'planned', 'working', 'verifying', 'delivered', 'awaiting_review', 'approved_for_delivery'];
 
 type SortBy = 'updated' | 'created' | 'priority';
 type WorkspaceView = 'tickets' | 'environment' | 'skills' | 'refine' | 'learning' | 'settings';

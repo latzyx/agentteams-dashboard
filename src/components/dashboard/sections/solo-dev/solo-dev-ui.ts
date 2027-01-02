@@ -36,7 +36,7 @@ export function statusTone(status: string): string {
   if (status === 'needs_human' || status === 'failed' || status === 'rejected' || status === 'worse') {
     return 'bg-status-failed/15 text-status-failed';
   }
-  if (status === 'verifying' || status === 'healed' || status === 'awaiting_review' || status === 'probing') {
+  if (status === 'verifying' || status === 'healed' || status === 'awaiting_review' || status === 'approved_for_delivery' || status === 'probing') {
     return 'bg-status-waiting/15 text-status-waiting';
   }
   if (status === 'delivered') return 'bg-status-info/15 text-status-info';
@@ -47,7 +47,7 @@ export function statusTone(status: string): string {
 export function statusDot(status: string): string {
   if (status === 'done' || status === 'adopted' || status === 'improved') return 'bg-status-done';
   if (status === 'needs_human' || status === 'failed' || status === 'rejected' || status === 'worse') return 'bg-status-failed';
-  if (status === 'verifying' || status === 'healed' || status === 'awaiting_review' || status === 'probing') return 'bg-status-waiting';
+  if (status === 'verifying' || status === 'healed' || status === 'awaiting_review' || status === 'approved_for_delivery' || status === 'probing') return 'bg-status-waiting';
   if (status === 'delivered') return 'bg-status-info';
   if (status === 'working') return 'bg-status-running';
   return 'bg-muted-foreground';
@@ -71,7 +71,7 @@ export const STAGE_FILTERS: { id: StageID; label: string }[] = [
 export function stageOf(status: RequirementStatus): Exclude<StageID, 'all'> {
   if (status === 'intake' || status === 'planned') return 'queue';
   if (status === 'working' || status === 'verifying') return 'sandbox';
-  if (status === 'delivered' || status === 'awaiting_review') return 'uat';
+  if (status === 'delivered' || status === 'awaiting_review' || status === 'approved_for_delivery') return 'uat';
   if (status === 'done') return 'done';
   return 'blocked';
 }
@@ -98,7 +98,7 @@ export function lifecycleIndex(status: RequirementStatus): number {
   if (status === 'intake' || status === 'planned') return 0;
   if (status === 'working' || status === 'verifying') return 1;
   if (status === 'needs_human') return 1;
-  if (status === 'delivered' || status === 'awaiting_review') return 2;
+  if (status === 'delivered' || status === 'awaiting_review' || status === 'approved_for_delivery') return 2;
   return 3;
 }
 
