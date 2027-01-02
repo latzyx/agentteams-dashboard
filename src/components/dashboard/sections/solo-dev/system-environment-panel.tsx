@@ -20,7 +20,7 @@ import {
   type SoloExecutionConfig, type SoloRepoRef, type SoloRequirement,
 } from '@/lib/solo-dev-api';
 import {
-  countStages, formatTime, hasValidTime, type StageID,
+  countStages, formatTime, hasValidTime, muted, panel, spread, type StageID,
 } from './solo-dev-ui';
 
 const repoKindLabels: Record<string, string> = {
@@ -158,12 +158,12 @@ export function SystemEnvironmentPanel({
 
   return (
     <section className="space-y-4" aria-label="环境与发布">
-      <div>
-        <div className="text-base font-semibold">环境与发布</div>
-        <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted-foreground">
+      <section className={`${panel} space-y-1 p-4`} aria-label="环境与发布说明">
+        <h2 className="font-medium">环境与发布</h2>
+        <p className={`${muted} max-w-3xl`}>
           「{systemLabel}」默认存放在云盘工作区（无需 Git）；需要修复或开发时按工单把环境获取到沙箱开发测试，通过后发布到 UAT 测试环境，验收通过再沉淀回基线。
         </p>
-      </div>
+      </section>
 
       {binding.error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-status-failed/30 bg-status-failed/5 px-3 py-2.5 text-xs text-status-failed">
@@ -175,86 +175,88 @@ export function SystemEnvironmentPanel({
       )}
 
       {/* 工单环境流水线 */}
-      <div className="space-y-4 rounded-xl border bg-card p-4" aria-label="工单环境流水线">
-        <div className="flex flex-wrap items-start justify-between gap-2">
+      <section className={panel} aria-label="工单环境流水线">
+        <div className={`${spread} gap-2 border-b px-4 py-3`}>
           <div>
-            <div className="text-sm font-medium">工单环境流水线</div>
-            <p className="mt-0.5 text-xs text-muted-foreground">点击阶段可查看停留在该阶段的工单。</p>
+            <div className="font-medium">工单环境流水线</div>
+            <p className={muted}>点击阶段可查看停留在该阶段的工单。</p>
           </div>
-          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => onStageSelect('all')}>
+          <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={() => onStageSelect('all')}>
             查看全部工单 <ArrowRight className="size-3.5" />
           </Button>
         </div>
-        <ol className="grid gap-2 md:grid-cols-4">
-          <li className="flex items-start gap-2.5 rounded-lg bg-muted/40 p-3">
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground">
-              {execution ? <GitBranch className="size-3.5" /> : <Cloud className="size-3.5" />}
-            </span>
-            <div className="min-w-0 space-y-0.5">
-              <div className="text-xs font-medium">基线环境</div>
-              <div className="truncate text-[11px] text-muted-foreground">
-                {execution ? repoLocation(execution.source) : '云盘工作区（默认）'}
+        <div className="space-y-3 p-4">
+          <ol className="grid gap-3 md:grid-cols-4">
+            <li className="flex items-start gap-2.5 rounded-lg border bg-muted/30 p-3">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground">
+                {execution ? <GitBranch className="size-4" /> : <Cloud className="size-4" />}
+              </span>
+              <div className="min-w-0 space-y-0.5">
+                <div className="text-xs font-medium">基线环境</div>
+                <div className="truncate text-xs text-muted-foreground">
+                  {execution ? repoLocation(execution.source) : '云盘工作区（默认）'}
+                </div>
               </div>
-            </div>
-          </li>
-          {stageCards.map((card) => (
-            <li key={card.id}>
-              <button
-                type="button"
-                aria-label={`筛选 ${card.label} 工单`}
-                onClick={() => onStageSelect(card.id)}
-                className="flex w-full items-start gap-2.5 rounded-lg border p-3 text-left transition-colors hover:bg-accent/60"
-              >
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                  <card.icon className="size-3.5" />
-                </span>
-                <span className="min-w-0 flex-1 space-y-0.5">
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium">{card.label}</span>
-                    <span className="text-base leading-none font-semibold tabular-nums">{stages[card.id]}</span>
-                  </span>
-                  <span className="block text-[11px] text-muted-foreground">{card.hint}</span>
-                </span>
-              </button>
             </li>
-          ))}
-        </ol>
-        {stages.blocked > 0 && (
-          <button
-            type="button"
-            onClick={() => onStageSelect('blocked')}
-            className="flex w-full items-center justify-between gap-2 rounded-lg border border-status-failed/25 bg-status-failed/5 px-3 py-2 text-left text-xs text-status-failed transition-colors hover:bg-status-failed/10"
-          >
-            <span className="flex items-center gap-1.5"><CircleAlert className="size-3.5 shrink-0" /> 有 {stages.blocked} 张工单自修达到上限，等待人工介入</span>
-            <ArrowRight className="size-3.5 shrink-0" />
-          </button>
-        )}
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
-          当前全局执行层：
-          <code className="mx-1 rounded bg-muted px-1 py-0.5 font-mono">{effectiveLayer || 'embedded'}</code>
-          {gitSandboxReady
-            ? '每张工单可获取环境到独立 Git 沙箱分支开发测试。'
-            : '沙箱阶段在云盘工作区内的受控工作区执行；启用 git-sandbox 后可拉取独立分支沙箱。'}
-        </p>
-      </div>
+            {stageCards.map((card) => (
+              <li key={card.id}>
+                <button
+                  type="button"
+                  aria-label={`筛选 ${card.label} 工单`}
+                  onClick={() => onStageSelect(card.id)}
+                  className="flex w-full items-start gap-2.5 rounded-lg border p-3 text-left transition-colors hover:bg-accent"
+                >
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                    <card.icon className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1 space-y-0.5">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium">{card.label}</span>
+                      <span className="text-base leading-none font-semibold tabular-nums">{stages[card.id]}</span>
+                    </span>
+                    <span className="block text-xs text-muted-foreground">{card.hint}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ol>
+          {stages.blocked > 0 && (
+            <button
+              type="button"
+              onClick={() => onStageSelect('blocked')}
+              className="flex w-full items-center justify-between gap-2 rounded-lg border border-status-failed/25 bg-status-failed/5 px-3 py-2 text-left text-xs text-status-failed transition-colors hover:bg-status-failed/10"
+            >
+              <span className="flex items-center gap-1.5"><CircleAlert className="size-3.5 shrink-0" /> 有 {stages.blocked} 张工单自修达到上限，等待人工介入</span>
+              <ArrowRight className="size-3.5 shrink-0" />
+            </button>
+          )}
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            当前全局执行层：
+            <code className="mx-1 rounded bg-muted px-1 py-0.5 font-mono">{effectiveLayer || 'embedded'}</code>
+            {gitSandboxReady
+              ? '每张工单可获取环境到独立 Git 沙箱分支开发测试。'
+              : '沙箱阶段在云盘工作区内的受控工作区执行；启用 git-sandbox 后可拉取独立分支沙箱。'}
+          </p>
+        </div>
+      </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
         {/* 云盘工作区（默认） */}
-        <div className="rounded-xl border bg-card" aria-label="云盘工作区">
-          <div className="space-y-2 p-4">
+        <section className={panel} aria-label="云盘工作区">
+          <div className="space-y-2 border-b p-4">
             <div className="flex flex-wrap items-center gap-2">
               <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-status-info/10 text-status-info">
                 <Cloud className="size-4" />
               </span>
               <span className="font-medium">云盘工作区</span>
-              <Badge variant="outline" className="rounded-full border-transparent bg-status-done/10 font-normal text-status-done">默认环境</Badge>
-              <Badge variant="outline" className="rounded-full font-normal text-muted-foreground">无需 Git</Badge>
+              <Badge variant="outline" className="border-transparent bg-status-done/10 font-normal text-status-done">默认环境</Badge>
+              <Badge variant="outline" className="font-normal text-muted-foreground">无需 Git</Badge>
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
               系统文件、工单与技能默认保存在企业云盘（对象存储）。运维、配置调整等直接作用于系统的需求无需 Git 仓库，在云盘环境内即可完成修复、测试与 UAT 验收。
             </p>
           </div>
-          <dl className="divide-y border-t text-xs">
+          <dl className="divide-y text-xs">
             <div className="flex items-start justify-between gap-3 px-4 py-2.5">
               <dt className="shrink-0 text-muted-foreground">存储位置</dt>
               <dd className="break-all text-right font-mono text-[11px]">{stateKey}</dd>
@@ -273,28 +275,32 @@ export function SystemEnvironmentPanel({
             </div>
           </dl>
           {workspace.error && (
-            <p role="alert" className="mx-4 mb-3 mt-3 rounded-lg border border-status-failed/30 bg-status-failed/5 p-2.5 text-xs text-status-failed">
-              {soloDevError(workspace.error)}
-            </p>
+            <div className="p-4 pt-3">
+              <p role="alert" className="rounded-lg border border-status-failed/30 bg-status-failed/5 p-2.5 text-xs text-status-failed">
+                {soloDevError(workspace.error)}
+              </p>
+            </div>
           )}
           {fileList.length > 0 && (
-            <details className="mx-4 mb-4 mt-3 rounded-lg border text-xs">
-              <summary className="cursor-pointer px-3 py-2 font-medium">查看云盘工作区文件（{fileList.length}）</summary>
-              <div className="max-h-60 space-y-1.5 overflow-auto border-t p-3">
-                {fileList.map((f) => (
-                  <details key={f.path} className="rounded border px-2 py-1.5">
-                    <summary className="cursor-pointer font-mono text-[11px]">{f.path.replace('solodev/workspace/', '')}</summary>
-                    <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground">{f.content}</pre>
-                  </details>
-                ))}
-              </div>
-            </details>
+            <div className="p-4 pt-3">
+              <details className="rounded-lg border text-xs">
+                <summary className="cursor-pointer px-3 py-2 font-medium">查看云盘工作区文件（{fileList.length}）</summary>
+                <div className="max-h-60 space-y-1.5 overflow-auto border-t p-3">
+                  {fileList.map((f) => (
+                    <details key={f.path} className="rounded border px-2 py-1.5">
+                      <summary className="cursor-pointer font-mono text-[11px]">{f.path.replace('solodev/workspace/', '')}</summary>
+                      <pre className="mt-2 max-h-40 overflow-auto whitespace-break-spaces font-mono text-[11px] text-muted-foreground">{f.content}</pre>
+                    </details>
+                  ))}
+                </div>
+              </details>
+            </div>
           )}
-        </div>
+        </section>
 
         {/* Git 仓库（可选） */}
-        <div className="rounded-xl border bg-card" aria-label="Git 仓库（可选）">
-          <div className="flex flex-wrap items-start justify-between gap-3 p-4">
+        <section className={panel} aria-label="Git 仓库（可选）">
+          <div className={`${spread} gap-3 border-b p-4`}>
             <div className="flex min-w-0 items-start gap-2.5">
               <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
                 <GitBranch className="size-4" />
@@ -303,9 +309,9 @@ export function SystemEnvironmentPanel({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">Git 仓库（可选）</span>
                   {execution ? (
-                    <Badge variant="outline" className="rounded-full border-transparent bg-status-done/10 font-normal text-status-done">已连接</Badge>
+                    <Badge variant="outline" className="border-transparent bg-status-done/10 font-normal text-status-done">已连接</Badge>
                   ) : (
-                    <Badge variant="outline" className="rounded-full font-normal text-muted-foreground">未连接 · 使用云盘工作区</Badge>
+                    <Badge variant="outline" className="font-normal text-muted-foreground">未连接 · 使用云盘工作区</Badge>
                   )}
                 </div>
                 {execution ? (
@@ -334,7 +340,7 @@ export function SystemEnvironmentPanel({
             )}
           </div>
           {execution && (
-            <dl className="divide-y border-t text-xs">
+            <dl className="divide-y text-xs">
               <div className="flex items-start justify-between gap-3 px-4 py-2.5">
                 <dt className="shrink-0 text-muted-foreground">仓库类型</dt>
                 <dd className="text-right">{sourceLabel || '—'}</dd>
@@ -350,17 +356,19 @@ export function SystemEnvironmentPanel({
             </dl>
           )}
           {!gitSandboxReady && config.data && (
-            <div className="m-4 mt-0 space-y-2 rounded-lg border border-status-waiting/25 bg-status-waiting/10 p-3 text-xs text-status-waiting">
-              <p className="leading-relaxed">
-                Git 沙箱未启用：当前全局执行层为 <code className="rounded bg-black/5 px-1 font-mono">{effectiveLayer || '未设置'}</code>。
-                连接 Git 仓库前需先在运行配置中启用 git-sandbox 并设置根目录；未启用时继续使用云盘工作区。
-              </p>
-              <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={onOpenGlobalConfig}>
-                前往运行配置（全局）
-              </Button>
+            <div className="p-4 pt-3">
+              <div className="space-y-2 rounded-lg border border-status-waiting/25 bg-status-waiting/10 p-3 text-xs text-status-waiting">
+                <p className="leading-relaxed">
+                  Git 沙箱未启用：当前全局执行层为 <code className="rounded bg-black/5 px-1 font-mono">{effectiveLayer || '未设置'}</code>。
+                  连接 Git 仓库前需先在运行配置中启用 git-sandbox 并设置根目录；未启用时继续使用云盘工作区。
+                </p>
+                <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={onOpenGlobalConfig}>
+                  前往运行配置（全局）
+                </Button>
+              </div>
             </div>
           )}
-        </div>
+        </section>
       </div>
 
       <Dialog open={open} onOpenChange={(next) => { if (!bind.isPending) { setOpen(next); if (!next) setFormError(''); } }}>

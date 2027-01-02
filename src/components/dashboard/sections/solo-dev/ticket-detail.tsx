@@ -14,7 +14,7 @@ import {
 } from '@/lib/solo-dev-api';
 import { StatusPill } from './status-pill';
 import {
-  formatTime, LIFECYCLE_STEPS, lifecycleIndex, muted, nextActionLabel,
+  formatTime, LIFECYCLE_STEPS, lifecycleIndex, muted, nextActionLabel, panel,
 } from './solo-dev-ui';
 
 function timelineTone(action: string): string {
@@ -81,7 +81,7 @@ export function TicketDetail({
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
       {/* 主栏：工单内容、环境进度与交互记录（GitHub issue / Linear 详情页结构） */}
       <div className="min-w-0 space-y-4">
-        <section className="space-y-3 rounded-xl border bg-card p-5">
+        <section className={`${panel} space-y-3 p-5`}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
@@ -123,7 +123,7 @@ export function TicketDetail({
           )}
         </section>
 
-        <section className="space-y-3 rounded-xl border bg-card p-5" aria-label="环境与发布进度">
+        <section className={`${panel} space-y-3 p-5`} aria-label="环境与发布进度">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm font-medium">环境与发布</div>
             <span className="text-xs text-muted-foreground">
@@ -168,7 +168,7 @@ export function TicketDetail({
           )}
         </section>
 
-        <section className="space-y-3 rounded-xl border bg-card p-5" aria-label="交互记录">
+        <section className={`${panel} space-y-3 p-5`} aria-label="交互记录">
           <div className="flex items-center gap-1.5 text-sm font-medium">
             <MessageSquareText className="size-4 text-muted-foreground" />
             <span>交互记录（{timeline.length}）</span>
@@ -199,7 +199,7 @@ export function TicketDetail({
         </section>
 
         {(req.plan ?? []).length > 0 && (
-          <section className="space-y-3 rounded-xl border bg-card p-5">
+          <section className={`${panel} space-y-3 p-5`}>
             <div className="text-sm font-medium">角色任务拆解（{req.plan.length} 步）</div>
             <ol className="space-y-2">
               {(req.plan ?? []).map((step) => (
@@ -222,7 +222,7 @@ export function TicketDetail({
         )}
 
         {req.runs.length > 0 && (
-          <section className="space-y-3 rounded-xl border bg-card p-5">
+          <section className={`${panel} space-y-3 p-5`}>
             <div className="text-sm font-medium">执行 / 回归 / 自修记录（{req.runs.length}）</div>
             <div className="space-y-2">
               {(req.runs ?? []).map((run, i) => (
@@ -253,7 +253,7 @@ export function TicketDetail({
 
       {/* 侧栏：操作、属性、运行会话与验收反馈 */}
       <aside className="space-y-4 xl:sticky xl:top-4 xl:self-start">
-        <section className="space-y-2.5 rounded-xl border bg-card p-4" aria-label="工单操作">
+        <section className={`${panel} space-y-2.5 p-4`} aria-label="工单操作">
           <div className="text-xs font-semibold text-muted-foreground">操作</div>
           {open ? (
             <>
@@ -274,7 +274,7 @@ export function TicketDetail({
           )}
         </section>
 
-        <section className="space-y-2 rounded-xl border bg-card p-4" aria-label="工单属性">
+        <section className={`${panel} space-y-2 p-4`} aria-label="工单属性">
           <div className="text-xs font-semibold text-muted-foreground">属性</div>
           <dl className="space-y-2 text-xs">
             <div className="flex items-center justify-between gap-2">
@@ -310,7 +310,7 @@ export function TicketDetail({
           </dl>
         </section>
 
-        <section className="space-y-2.5 rounded-xl border bg-card p-4" aria-label="运行会话">
+        <section className={`${panel} space-y-2.5 p-4`} aria-label="运行会话">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
             <GitBranch className="size-3.5" /> 运行会话
           </div>
@@ -352,7 +352,7 @@ export function TicketDetail({
         </section>
 
         {req.status === 'done' && (
-          <form onSubmit={submitFeedback} className="space-y-3 rounded-xl border bg-card p-4" aria-label="验收反馈">
+          <form onSubmit={submitFeedback} className={`${panel} space-y-3 p-4`} aria-label="验收反馈">
             <div className="space-y-1">
               <div className="text-xs font-semibold text-muted-foreground">验收反馈</div>
               <p className="text-[11px] leading-relaxed text-muted-foreground">

@@ -264,23 +264,20 @@ describe('一人开发团队页面', () => {
     expect(await screen.findByText('工单环境流水线')).toBeInTheDocument();
   });
 
-  it('多系统：系统列表可搜索，切换后按路径寻址整页刷新', async () => {
+  it('多系统：下拉切换系统后按路径寻址整页刷新', async () => {
     mockApi();
     view();
     await screen.findByText('工单清单 (1)');
     expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/overview/'))).toBe(true);
     expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/'))).toBe(false);
 
-    expect(await screen.findByRole('button', { name: '系统 默认系统' })).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: '系统 web' })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('搜索系统'), { target: { value: 'ops' } });
-    expect(screen.getByRole('button', { name: '系统 ops' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '系统 web' })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('搜索系统'), { target: { value: '没有这个系统' } });
-    expect(screen.getByText(/没有匹配/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('搜索系统'), { target: { value: '' } });
+    const systemSelect = await screen.findByLabelText('选择系统');
+    expect(systemSelect).toHaveValue('');
+    expect(within(systemSelect).getByRole('option', { name: '默认系统' })).toBeInTheDocument();
+    expect(within(systemSelect).getByRole('option', { name: 'web · web' })).toBeInTheDocument();
+    expect(within(systemSelect).getByRole('option', { name: 'ops · ops' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '系统 web' }));
+    fireEvent.change(systemSelect, { target: { value: 'web' } });
     await waitFor(() =>
       expect(calls.some((c) => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/overview/'))).toBe(true),
     );

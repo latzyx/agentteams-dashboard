@@ -107,7 +107,7 @@ function ExperimentCard({
   const proposing = action.isPending && action.variables === 'proposal';
 
   return (
-    <div className="space-y-3 rounded-xl border bg-card p-4">
+    <div className={`${panel} space-y-3 p-4`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -297,7 +297,7 @@ export function RefinePanel({
       </div>
 
       <form
-        className="space-y-2.5 rounded-xl border bg-muted/20 p-3.5"
+        className={`${panel} space-y-2.5 bg-muted/20 p-4`}
         aria-label="新建精炼实验"
         onSubmit={(e) => {
           e.preventDefault();

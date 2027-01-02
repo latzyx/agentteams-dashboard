@@ -3,6 +3,7 @@ import type { RequirementStatus, SoloRequirement } from '@/lib/solo-dev-api';
 export const panel = 'min-w-0 rounded-xl border bg-card text-card-foreground';
 export const muted = 'text-sm text-muted-foreground';
 export const sectionHead = 'flex flex-wrap items-start justify-between gap-2';
+export const spread = 'flex flex-wrap items-center justify-between gap-2';
 
 /** 格式化时间；Go 零值时间（0001-01-01）与非法值一律视为未设置。 */
 export function formatTime(value?: string): string {
