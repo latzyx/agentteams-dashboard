@@ -111,7 +111,7 @@ describe('一人开发团队页面', () => {
   it('支持技能沉淀与 IM 文本接单', async () => {
     mockApi();
     view();
-    await screen.findByText('需求闭环 (1)');
+    await screen.findByText('工单清单 (1)');
     fireEvent.mouseDown(screen.getByRole('tab', { name: /技能沉淀/ }), { button: 0 });
     expect(await screen.findByText('solo-form-validation')).toBeInTheDocument();
     expect(screen.getByText(/提示定位到字段/)).toBeInTheDocument();
@@ -125,13 +125,14 @@ describe('一人开发团队页面', () => {
   it('多项目：切换器列出项目，切换后按路径寻址整页刷新', async () => {
     mockApi();
     view();
-    // 默认项目走旧路径，不带 /projects/
+    // 默认系统走旧路径，不带 /projects/；系统列表列出默认系统与已有项目
     await screen.findAllByText('为表单增加必填项校验');
     expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/overview/'))).toBe(true);
     // 命名项目寻址不应出现在默认页（/solo-dev/projects/ 仅为项目列表本身）
     expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/'))).toBe(false);
 
-    fireEvent.change(screen.getByLabelText('项目'), { target: { value: 'web' } });
+    expect(screen.getByRole('button', { name: '系统 默认系统' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '系统 web' }));
     await waitFor(() =>
       expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/projects/web/overview/'))).toBe(true),
     );
@@ -144,15 +145,15 @@ describe('一人开发团队页面', () => {
     view();
     await screen.findAllByText('为表单增加必填项校验');
 
-    fireEvent.click(screen.getByRole('button', { name: '作为新项目提交…' }));
-    fireEvent.change(screen.getByLabelText('新项目名称'), { target: { value: 'DEMO' } });
-    fireEvent.change(screen.getByLabelText('需求标题'), { target: { value: '为示例系统增加健康检查页' } });
-    fireEvent.click(screen.getByRole('button', { name: '创建项目并接单' }));
+    fireEvent.click(screen.getByRole('button', { name: /新建系统/ }));
+    fireEvent.change(screen.getByLabelText('系统名称'), { target: { value: 'DEMO' } });
+    fireEvent.change(screen.getByLabelText('工单标题'), { target: { value: '为示例系统增加健康检查页' } });
+    fireEvent.click(screen.getByRole('button', { name: /创建系统并接入工单/ }));
     // 客户端先按 ^[a-z][a-z0-9-]{2,63}$ 校验，不合法不发请求
     expect(calls.some(c => c.method === 'POST')).toBe(false);
 
-    fireEvent.change(screen.getByLabelText('新项目名称'), { target: { value: 'demo-app' } });
-    fireEvent.click(screen.getByRole('button', { name: '创建项目并接单' }));
+    fireEvent.change(screen.getByLabelText('系统名称'), { target: { value: 'demo-app' } });
+    fireEvent.click(screen.getByRole('button', { name: /创建系统并接入工单/ }));
     await waitFor(() =>
       expect(calls.some(c => c.method === 'POST' && c.url.includes('/solo-dev/projects/demo-app/requirements/'))).toBe(true),
     );
@@ -162,7 +163,7 @@ describe('一人开发团队页面', () => {
     mockApi();
     view();
     await screen.findAllByText('为表单增加必填项校验');
-    fireEvent.mouseDown(screen.getByRole('tab', { name: '运行配置' }), { button: 0 });
+    fireEvent.mouseDown(screen.getByRole('tab', { name: '运行配置（全局）' }), { button: 0 });
     expect(await screen.findByText('C:/solodev-rt')).toBeInTheDocument();
     expect(screen.getAllByText('后台已配置').length).toBeGreaterThan(0);
     expect(screen.getByText('AGENTTEAMS_SOLODEV_EXEC_RUNTIME')).toBeInTheDocument();
@@ -200,7 +201,7 @@ describe('一人开发团队页面', () => {
     };
     view();
     await screen.findAllByText('为表单增加必填项校验');
-    fireEvent.mouseDown(screen.getByRole('tab', { name: '运行配置' }), { button: 0 });
+    fireEvent.mouseDown(screen.getByRole('tab', { name: '运行配置（全局）' }), { button: 0 });
     expect(
       await screen.findByText('harness 运行时仅在 git-sandbox 执行层下生效，当前执行层为 embedded，已回退 builtin'),
     ).toBeInTheDocument();
