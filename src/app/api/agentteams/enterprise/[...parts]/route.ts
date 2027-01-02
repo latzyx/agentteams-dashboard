@@ -38,7 +38,7 @@ const operations: Record<string, RegExp> = {
       shareName +
       '\/agents|tasks\/' +
       taskID +
-      '\/git\/(status|diff)|solo-dev\/projects|' + soloBase +
+      '\/git\/(status|diff)|solo-dev\/config|solo-dev\/projects|' + soloBase +
       '(overview|requirements|skills|learning|workspace)|solo-dev\/(projects\/' + soloProject + '\/)?requirements\/' +
       taskID +
       '|sync-sources|sync-sources\/' +
@@ -74,7 +74,7 @@ const operations: Record<string, RegExp> = {
       ')$',
   ),
   PUT: new RegExp(
-    '^(mcp\/[a-z0-9-]+\/[a-z0-9.-]+|autoscale|im\/channels\/' +
+    '^(solo-dev\/config|mcp\/[a-z0-9-]+\/[a-z0-9.-]+|autoscale|im\/channels\/' +
       channelID +
       '|quotas\/' +
       subjectKind +

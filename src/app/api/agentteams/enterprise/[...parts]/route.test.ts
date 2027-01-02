@@ -406,4 +406,56 @@ describe('enterprise proxy route authorization', () => {
     }
     expect(upstream).toHaveBeenCalledTimes(6);
   });
+
+  it('whitelists solo-dev runtime config read/write for admins only', async () => {
+    const admin = sessionCookie('admin', 1);
+    const member = sessionCookie('bob', 2, { kind: 'matrix', token: 'syt_bob' });
+    for (const method of ['GET', 'PUT'] as const) {
+      upstream.mockResolvedValueOnce(Response.json({ config: {}, effective: {} }));
+      const handler = method === 'GET' ? GET : PUT;
+      const res = await handler(
+        req('solo-dev/config', {
+          method,
+          cookie: admin,
+          headers: sameOrigin,
+          ...(method === 'PUT' ? { body: '{"execLayer":"embedded"}' } : {}),
+        }),
+        ctx('solo-dev', 'config'),
+      );
+      expect(res.status).toBe(200);
+      expect(upstream.mock.calls.at(-1)?.[0]).toBe('http://controller/api/v1/enterprise/solo-dev/config');
+      expect(upstream.mock.calls.at(-1)?.[1].method).toBe(method);
+      expect(upstream.mock.calls.at(-1)?.[1].headers.Authorization).toBe('Bearer sa-token');
+    }
+    for (const method of ['GET', 'PUT'] as const) {
+      const handler = method === 'GET' ? GET : PUT;
+      const res = await handler(
+        req('solo-dev/config', {
+          method,
+          cookie: member,
+          headers: sameOrigin,
+          ...(method === 'PUT' ? { body: '{}' } : {}),
+        }),
+        ctx('solo-dev', 'config'),
+      );
+      expect(res.status).toBe(403);
+    }
+    expect(
+      (
+        await GET(
+          req('solo-dev/config/extra', { cookie: admin, headers: sameOrigin }),
+          ctx('solo-dev', 'config', 'extra'),
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await PUT(
+          req('solo-dev/projects/web/config', { method: 'PUT', cookie: admin, headers: sameOrigin, body: '{}' }),
+          ctx('solo-dev', 'projects', 'web', 'config'),
+        )
+      ).status,
+    ).toBe(404);
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
 });

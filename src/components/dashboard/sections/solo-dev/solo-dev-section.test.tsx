@@ -8,6 +8,31 @@ import { SoloDevSection } from './solo-dev-section';
 type Call = { url: string; method: string; body?: unknown };
 const calls: Call[] = [];
 
+const configView = {
+  config: {
+    execLayer: 'git-sandbox', execRoot: 'C:/solodev-rt', execRuntime: 'builtin',
+    execAdapter: '', refineAdapter: '', updatedAt: '2027-01-02T01:23:45Z', updatedBy: 'admin',
+  },
+  effective: {
+    execLayer: 'git-sandbox', execRoot: 'C:/solodev-rt', execRuntime: 'builtin',
+    sources: {
+      execLayer: 'stored', execRoot: 'stored', execRuntime: 'default',
+      execAdapter: 'default', refineAdapter: 'default',
+    },
+    warnings: [] as string[],
+  },
+  registered: { execAdapters: ['codex'], refineProposers: ['heuristic'] },
+  envNames: {
+    execLayer: 'AGENTTEAMS_SOLODEV_EXEC',
+    execRoot: 'AGENTTEAMS_SOLODEV_EXEC_ROOT',
+    execRuntime: 'AGENTTEAMS_SOLODEV_EXEC_RUNTIME',
+    execAdapter: 'AGENTTEAMS_SOLODEV_EXEC_ADAPTER',
+    refineAdapter: 'AGENTTEAMS_SOLODEV_REFINE_ADAPTER',
+  },
+};
+let configPayload: Record<string, unknown> = {};
+let configPutStatus = 200;
+
 const req = {
   id: 'req-1', title: '为表单增加必填项校验', body: '提交时校验', source: 'demo',
   tags: ['表单', '校验'], priority: 'P0', status: 'done',
@@ -18,6 +43,8 @@ const req = {
 
 function mockApi() {
   calls.length = 0;
+  configPayload = { ...configView };
+  configPutStatus = 200;
   vi.stubGlobal('fetch', vi.fn(async (input: string, options: RequestInit = {}) => {
     const call: Call = {
       url: String(input), method: options.method ?? 'GET',
@@ -41,6 +68,19 @@ function mockApi() {
     if (call.method === 'POST' && path.includes('/feedback')) return Response.json({ id: 'learn-1', requirementId: 'req-1', skillName: 'solo-form-validation', kind: 'feedback', rating: 2, summary: '修正提示', appliedToSkill: true, at: req.updatedAt });
     if (call.method === 'POST' && path.includes('/intake')) return Response.json({ ...req, id: 'req-2', source: 'im', status: 'planned' });
     if (call.method === 'POST' && path.includes('/requirements')) return Response.json({ ...req, id: 'req-new', status: 'planned' });
+    if (path.includes('/solo-dev/config')) {
+      if (call.method === 'PUT') {
+        if (configPutStatus !== 200) {
+          return Response.json({ error: '一人团队运行配置已被并发修改，请刷新后重试' }, { status: configPutStatus });
+        }
+        const body = (call.body ?? {}) as Record<string, string>;
+        return Response.json({
+          ...configView,
+          config: { ...configView.config, ...body, updatedAt: '2027-01-02T02:00:00Z' },
+        });
+      }
+      return Response.json(configPayload);
+    }
     // 项目列表（精确 URL；projects/<name>/… 会被上面的分支先接住）
     if (call.method === 'GET' && path.includes('/solo-dev/projects')) {
       return Response.json({ projects: [{ name: 'web', team: 'web' }], defaultTeam: 'solo-dev-team' });
@@ -116,6 +156,62 @@ describe('一人开发团队页面', () => {
     await waitFor(() =>
       expect(calls.some(c => c.method === 'POST' && c.url.includes('/solo-dev/projects/demo-app/requirements/'))).toBe(true),
     );
+  });
+
+  it('运行配置：展示生效来源与环境变量名，保存后 PUT 五字段并刷新视图', async () => {
+    mockApi();
+    view();
+    await screen.findAllByText('为表单增加必填项校验');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: '运行配置' }), { button: 0 });
+    expect(await screen.findByText('C:/solodev-rt')).toBeInTheDocument();
+    expect(screen.getAllByText('后台已配置').length).toBeGreaterThan(0);
+    expect(screen.getByText('AGENTTEAMS_SOLODEV_EXEC_RUNTIME')).toBeInTheDocument();
+    expect(screen.getByLabelText('执行层')).toHaveValue('git-sandbox');
+    expect(screen.getByLabelText('运行时')).toHaveValue('builtin');
+    expect(screen.getByLabelText('git-sandbox 根目录')).toHaveValue('C:/solodev-rt');
+    expect(calls.some(c => c.method === 'GET' && c.url.includes('/solo-dev/config'))).toBe(true);
+
+    fireEvent.change(screen.getByLabelText('执行层'), { target: { value: 'embedded' } });
+    fireEvent.change(screen.getByLabelText('技能精炼提案器'), { target: { value: 'heuristic' } });
+    fireEvent.click(screen.getByRole('button', { name: /保存并热生效/ }));
+    await waitFor(() => {
+      const put = calls.find(c => c.method === 'PUT' && c.url.includes('/solo-dev/config'));
+      expect(put?.body).toEqual({
+        execLayer: 'embedded', execRoot: 'C:/solodev-rt', execRuntime: 'builtin',
+        execAdapter: '', refineAdapter: 'heuristic',
+      });
+    });
+    await waitFor(() => expect(screen.getByLabelText('执行层')).toHaveValue('embedded'));
+    expect(screen.getByLabelText('技能精炼提案器')).toHaveValue('heuristic');
+  });
+
+  it('运行配置：展示降级告警，harness 缺适配器提交前提示，409 显示并发冲突', async () => {
+    mockApi();
+    configPayload = {
+      ...configView,
+      config: {},
+      effective: {
+        ...configView.effective,
+        execLayer: 'embedded',
+        sources: { ...configView.effective.sources, execLayer: 'env', execRuntime: 'default' },
+        warnings: ['harness 运行时仅在 git-sandbox 执行层下生效，当前执行层为 embedded，已回退 builtin'],
+      },
+      registered: { execAdapters: [], refineProposers: [] },
+    };
+    view();
+    await screen.findAllByText('为表单增加必填项校验');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: '运行配置' }), { button: 0 });
+    expect(
+      await screen.findByText('harness 运行时仅在 git-sandbox 执行层下生效，当前执行层为 embedded，已回退 builtin'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('环境变量')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('运行时'), { target: { value: 'harness' } });
+    expect(screen.getByText(/当前没有已注册的 harness 适配器；/)).toBeInTheDocument();
+
+    configPutStatus = 409;
+    fireEvent.click(screen.getByRole('button', { name: /保存并热生效/ }));
+    expect(await screen.findByText(/一人团队运行配置已被并发修改，请刷新后重试/)).toBeInTheDocument();
   });
 });
 

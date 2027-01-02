@@ -117,6 +117,45 @@ export interface DemoResult {
   statuses: string[];
 }
 
+/** 运行配置（docs/design/solo-dev-team.zh-CN.md §15）：部署级全局配置，读写均限管理员。 */
+export interface SoloRuntimeConfig {
+  execLayer?: string;
+  execRoot?: string;
+  execRuntime?: string;
+  execAdapter?: string;
+  refineAdapter?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export type SoloConfigInput = {
+  execLayer: string;
+  execRoot: string;
+  execRuntime: string;
+  execAdapter: string;
+  refineAdapter: string;
+};
+
+export type SoloConfigSource = 'stored' | 'env' | 'default';
+
+export interface SoloConfigView {
+  config?: SoloRuntimeConfig;
+  effective?: {
+    execLayer?: string;
+    execRoot?: string;
+    execRuntime?: string;
+    execAdapter?: string;
+    refineAdapter?: string;
+    sources?: Record<string, SoloConfigSource | string>;
+    warnings?: string[];
+  };
+  registered?: {
+    execAdapters?: string[] | null;
+    refineProposers?: string[] | null;
+  };
+  envNames?: Record<string, string>;
+}
+
 /** 命名项目：一份状态文档 enterprise/solo-dev/<project>.json，与默认项目完全隔离。 */
 export interface SoloProjectInfo {
   name: string;
@@ -201,6 +240,9 @@ export const soloDevApi = {
   workspace: async (project?: string) =>
     (await soloRequest<{ files: WorkspaceFile[] }>(scoped('workspace', project))).files,
   demo: (project?: string) => post<DemoResult>(scoped('demo', project)),
+  config: () => soloRequest<SoloConfigView>('config'),
+  saveConfig: (input: SoloConfigInput) =>
+    soloRequest<SoloConfigView>('config', { method: 'PUT', body: JSON.stringify(input) }),
 };
 
 export const soloDevError = (err: unknown) => (err instanceof Error ? err.message : '操作失败，请重试');

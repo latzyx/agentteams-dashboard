@@ -1,10 +1,10 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen, CheckCircle2, ChevronRight, CircleAlert, LoaderCircle, Play,
-  Plus, RefreshCw, Send, Sparkles, Terminal, Wrench,
+  Plus, RefreshCw, RotateCcw, Save, Send, SlidersHorizontal, Sparkles, Terminal, Wrench,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -15,7 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import {
   soloDevApi, soloDevError, soloProjectNamePattern, sourceLabels, statusLabels,
-  type SoloRequirement,
+  type SoloConfigInput, type SoloConfigView, type SoloRequirement,
 } from '@/lib/solo-dev-api';
 
 const panel = 'min-w-0 rounded-xl border bg-card text-card-foreground';
@@ -30,6 +30,228 @@ function statusTone(status: string) {
   if (status === 'needs_human' || status === 'failed') return 'bg-red-500/15 text-red-700 dark:text-red-300';
   if (status === 'verifying' || status === 'healed') return 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
   return 'bg-primary/10 text-primary';
+}
+
+const emptyConfigForm: SoloConfigInput = {
+  execLayer: '', execRoot: '', execRuntime: '', execAdapter: '', refineAdapter: '',
+};
+const configSourceLabels: Record<string, string> = {
+  stored: '后台已配置', env: '环境变量', default: '默认',
+};
+const configFields: { key: keyof SoloConfigInput; label: string }[] = [
+  { key: 'execLayer', label: '执行层' },
+  { key: 'execRoot', label: 'git-sandbox 根目录' },
+  { key: 'execRuntime', label: '运行时' },
+  { key: 'execAdapter', label: 'harness 适配器' },
+  { key: 'refineAdapter', label: '技能精炼提案器' },
+];
+
+function configFormFrom(view?: SoloConfigView): SoloConfigInput {
+  const cfg = view?.config ?? {};
+  return {
+    execLayer: cfg.execLayer ?? '',
+    execRoot: cfg.execRoot ?? '',
+    execRuntime: cfg.execRuntime ?? '',
+    execAdapter: cfg.execAdapter ?? '',
+    refineAdapter: cfg.refineAdapter ?? '',
+  };
+}
+
+function configSourceTone(source?: string) {
+  if (source === 'stored') return 'bg-primary/10 text-primary';
+  if (source === 'env') return 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
+  return 'bg-muted text-muted-foreground';
+}
+
+function RuntimeConfigPanel() {
+  const client = useQueryClient();
+  const config = useQuery({
+    queryKey: ['solo-dev', 'config'],
+    queryFn: soloDevApi.config,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const [form, setForm] = useState<SoloConfigInput>(emptyConfigForm);
+  const [saveError, setSaveError] = useState('');
+  useEffect(() => {
+    if (config.data) setForm(configFormFrom(config.data));
+  }, [config.data]);
+
+  const save = useMutation({
+    mutationFn: (input: SoloConfigInput) => soloDevApi.saveConfig(input),
+    onSuccess: (view) => {
+      setSaveError('');
+      client.setQueryData(['solo-dev', 'config'], view);
+      setForm(configFormFrom(view));
+      toast.success('运行配置已保存并热生效');
+    },
+    onError: (err) => {
+      const message = soloDevError(err);
+      setSaveError(message);
+      toast.error(message);
+    },
+  });
+
+  const view = config.data;
+  const stored = view?.config ?? {};
+  const effective = view?.effective;
+  const sources = effective?.sources ?? {};
+  const warnings = effective?.warnings ?? [];
+  const envNames = view?.envNames ?? {};
+  const adapters = view?.registered?.execAdapters ?? [];
+  const proposers = view?.registered?.refineProposers ?? [];
+  const adapterChoices = form.execAdapter && !adapters.includes(form.execAdapter)
+    ? [...adapters, form.execAdapter] : adapters;
+  const proposerChoices = form.refineAdapter && !proposers.includes(form.refineAdapter)
+    ? [...proposers, form.refineAdapter] : proposers;
+  const layerForHint = form.execLayer || (sources.execLayer === 'env' ? effective?.execLayer ?? '' : '');
+  const harnessRisk = form.execRuntime === 'harness' &&
+    (layerForHint !== 'git-sandbox' || !form.execAdapter.trim() || !adapters.includes(form.execAdapter));
+  const setField = <K extends keyof SoloConfigInput>(key: K, value: SoloConfigInput[K]) =>
+    setForm((prev) => ({ ...prev, [key]: value }));
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    save.mutate(form);
+  };
+
+  return (
+    <div className="space-y-3">
+      {warnings.length > 0 && (
+        <div role="alert" className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-amber-800 dark:text-amber-200">
+          <div className="flex items-center gap-1.5 font-medium">
+            <CircleAlert className="size-4" /> 生效告警（已按安全默认回退）
+          </div>
+          <ul className="list-disc space-y-0.5 pl-5 text-xs">
+            {warnings.map((w) => <li key={w}>{w}</li>)}
+          </ul>
+        </div>
+      )}
+      {saveError && (
+        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive">{saveError}</p>
+      )}
+      {config.error && (
+        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-destructive">
+          {soloDevError(config.error)}
+        </p>
+      )}
+      {!view && config.isFetching && <p className={muted}>正在读取运行配置…</p>}
+      {view && (
+        <>
+          <section className={`${panel} space-y-2 p-4`} aria-label="当前生效配置">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="font-medium">当前生效值</div>
+                <p className={muted}>优先级：后台已配置 &gt; 环境变量 &gt; 默认值；字段留空即清除覆盖。</p>
+              </div>
+              <Button size="sm" variant="outline" onClick={() => config.refetch()} disabled={config.isFetching}>
+                <RefreshCw className={config.isFetching ? 'animate-spin' : ''} /> 刷新
+              </Button>
+            </div>
+            <div className="divide-y rounded-lg border">
+              {configFields.map((field) => (
+                <div key={field.key} className="grid gap-1 p-2 sm:grid-cols-[10rem_minmax(0,1fr)_auto] sm:items-center">
+                  <span className="text-muted-foreground">{field.label}</span>
+                  <span className="break-all font-mono text-xs">{effective?.[field.key] || '未设置'}</span>
+                  <span className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className={`rounded-md px-1.5 py-0.5 ${configSourceTone(sources[field.key])}`}>
+                      {configSourceLabels[sources[field.key]] ?? sources[field.key] ?? '—'}
+                    </span>
+                    {envNames[field.key] && (
+                      <code className="rounded bg-muted px-1 py-0.5 text-[11px]">{envNames[field.key]}</code>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <span>已注册 harness 适配器：{adapters.length ? adapters.join('、') : '无'}</span>
+              <span>已注册精炼提案器：{proposers.length ? proposers.join('、') : '无'}</span>
+            </div>
+          </section>
+
+          <form onSubmit={submit} className={`${panel} space-y-3 p-4`}>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-1.5 font-medium"><SlidersHorizontal className="size-4" /> 后台维护配置</div>
+                <p className={muted}>保存后立即热生效（重建执行层与提案器），无需重启 Controller；留空即回落环境变量 / 默认。</p>
+              </div>
+              {stored.updatedAt && (
+                <span className="text-xs text-muted-foreground">
+                  最近保存：{time(stored.updatedAt)}{stored.updatedBy ? ` · ${stored.updatedBy}` : ''}
+                </span>
+              )}
+            </div>
+            <div className="grid gap-3 lg:grid-cols-2">
+              <label className="space-y-1">
+                <span className="text-xs text-muted-foreground">执行层（execLayer）</span>
+                <NativeSelect value={form.execLayer} onChange={(e) => setField('execLayer', e.target.value)}
+                  aria-label="执行层" className="w-full">
+                  <option value="">跟随环境变量 / 默认</option>
+                  <option value="embedded">embedded（内置工作区）</option>
+                  <option value="git-sandbox">git-sandbox（独立仓库 + 沙箱）</option>
+                  <option value="off">off（禁用执行层）</option>
+                </NativeSelect>
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs text-muted-foreground">运行时（execRuntime）</span>
+                <NativeSelect value={form.execRuntime} onChange={(e) => setField('execRuntime', e.target.value)}
+                  aria-label="运行时" className="w-full">
+                  <option value="">跟随环境变量 / 默认（builtin）</option>
+                  <option value="builtin">builtin（内置确定性执行器）</option>
+                  <option value="harness">harness（外部适配器）</option>
+                </NativeSelect>
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs text-muted-foreground">git-sandbox 根目录（execRoot）</span>
+                <Input value={form.execRoot} onChange={(e) => setField('execRoot', e.target.value)}
+                  aria-label="git-sandbox 根目录" placeholder="如 C:/solodev-rt" className="font-mono" />
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs text-muted-foreground">harness 适配器（execAdapter）</span>
+                <NativeSelect value={form.execAdapter} onChange={(e) => setField('execAdapter', e.target.value)}
+                  aria-label="harness 适配器" className="w-full">
+                  <option value="">未指定（回落 builtin）</option>
+                  {adapterChoices.map((name) => (
+                    <option key={name} value={name}>{name}{adapters.includes(name) ? '' : '（未注册）'}</option>
+                  ))}
+                </NativeSelect>
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs text-muted-foreground">技能精炼提案器（refineAdapter）</span>
+                <NativeSelect value={form.refineAdapter} onChange={(e) => setField('refineAdapter', e.target.value)}
+                  aria-label="技能精炼提案器" className="w-full">
+                  <option value="">未指定（人工提案）</option>
+                  {proposerChoices.map((name) => (
+                    <option key={name} value={name}>{name}{proposers.includes(name) ? '' : '（未注册）'}</option>
+                  ))}
+                </NativeSelect>
+              </label>
+            </div>
+            {form.execLayer === 'git-sandbox' && !form.execRoot.trim() && (
+              <p className="rounded-lg bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-200">
+                git-sandbox 需要根目录：填写 execRoot，或由环境变量 {envNames.execRoot ?? 'AGENTTEAMS_SOLODEV_EXEC_ROOT'} 提供；两者都没有时保存会被拒绝（400）。
+              </p>
+            )}
+            {harnessRisk && (
+              <p className="rounded-lg bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-200">
+                {adapters.length === 0 ? '当前没有已注册的 harness 适配器；' : ''}
+                harness 仅在 git-sandbox 执行层且选择已注册适配器时生效，不满足的组合保存后会回落 builtin 并在生效告警中说明。
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="submit" size="sm" disabled={save.isPending}>
+                {save.isPending ? <LoaderCircle className="animate-spin" /> : <Save />} 保存并热生效
+              </Button>
+              <Button type="button" size="sm" variant="outline" disabled={save.isPending}
+                onClick={() => setForm(emptyConfigForm)}>
+                <RotateCcw /> 清空覆盖（回落环境 / 默认）
+              </Button>
+            </div>
+          </form>
+        </>
+      )}
+    </div>
+  );
 }
 
 export function SoloDevSection() {
@@ -210,6 +432,7 @@ export function SoloDevSection() {
               <TabsTrigger value="requirements">需求闭环 ({list.length})</TabsTrigger>
               <TabsTrigger value="skills">技能沉淀 ({skillList.length})</TabsTrigger>
               <TabsTrigger value="learning">自我学习 ({learnList.length})</TabsTrigger>
+              <TabsTrigger value="config">运行配置</TabsTrigger>
               <TabsTrigger value="intake">IM 接入与示例系统</TabsTrigger>
             </TabsList>
 
@@ -359,6 +582,10 @@ export function SoloDevSection() {
                   </div>
                 ))}
               </div>
+            </TabsContent>
+
+            <TabsContent value="config">
+              <RuntimeConfigPanel />
             </TabsContent>
 
             <TabsContent value="intake" className="space-y-4">
