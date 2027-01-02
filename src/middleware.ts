@@ -4,11 +4,12 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import {
   getSessionFromRequest,
-  isWecomCredential,
-  wecomCredentialToken,
+  destroySession,
+  mapCrLevelToDashLevel,
 } from './lib/dashboard-session';
 import { isStatelessAuthMode, statelessDegradedResponse } from './lib/static-mode';
 import { resolveStaticIdentity } from './lib/static-identity';
+import { validateHigressCookieString } from './lib/api-auth';
 import {
   cacheWecomIdentity,
   getCachedWecomIdentity,
@@ -71,15 +72,16 @@ const CONTROLLER_PROXIED_PREFIXES = [
   '/api/agentteams/millforge',
   '/api/agentteams/runtimes',
   '/api/agentteams/admin',
-  '/api/agentteams/observability',
   '/api/agentteams/status',
   '/api/agentteams/version',
   '/api/agentteams/cluster-status',
   '/api/agentteams/monitoring',
-  '/api/agentteams/traces',
 ];
 
 export function isControllerProxiedPath(pathname: string): boolean {
+  // These legacy routes operate directly on Dashboard-local storage even
+  // though their parent worker/team families are Controller proxies.
+  if (/^\/api\/agentteams\/(?:workers|teams)\/[^/]+\/(?:files|skills)(?:\/|$)/.test(pathname)) return false;
   return CONTROLLER_PROXIED_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(prefix + '/'),
   );
@@ -126,7 +128,7 @@ export async function middleware(request: NextRequest) {
   // The Controller credential (SA or Matrix token) never leaves the server —
   // see proxy-helper: "NEVER trust browser-supplied Authorization header".
   if (pathname.startsWith('/api/agentteams/')) {
-    const isPublicPath = PUBLIC_PATHS.some((p) => pathname.startsWith(p));
+    const isPublicPath = PUBLIC_PATHS.some((p) => pathname === p || pathname === p + '/');
     if (isPublicPath) {
       return NextResponse.next();
     }
@@ -171,7 +173,7 @@ export async function middleware(request: NextRequest) {
       if (!bearer) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
-      const result = await resolveStaticIdentity(request);
+      const result = await resolveStaticIdentity(request, { fresh: !isControllerProxiedPath(pathname) });
       if (result === null) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
@@ -216,55 +218,82 @@ export async function middleware(request: NextRequest) {
       }
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    // Enterprise (WeCom) sessions:
-    // - Controller-proxied routes forward the session's `ates_` token; the
-    //   Controller re-authenticates and re-validates the Human binding on
-    //   every call, so middleware must NOT add a duplicate `/api/v1/me` round
-    //   trip there.
-    // - Dashboard-local routes (audit, speech, storage, ...) have no
-    //   Controller enforcement, so validate `/api/v1/me` with a short TTL
-    //   cache (10s). 401/403 evicts immediately; transient failures fail
-    //   closed with 503 rather than serving stale authorization.
-    if (isWecomCredential(session.credential)) {
-      const token = wecomCredentialToken(session.credential);
-      if (!token) return NextResponse.json({ error: '企业会话无效' }, { status: 401 });
-      if (!isControllerProxiedPath(pathname)) {
-        let human = getCachedWecomIdentity(session.sid) as WecomHumanIdentity | null;
+    // Dashboard-local APIs do not have a Controller authorization backstop.
+    // Revalidate both Human credential types here, not just WeCom. Cache reads
+    // for at most 10s, but every write requires a fresh identity check.
+    if (!isControllerProxiedPath(pathname) || session.credential.kind === 'sa') {
+      const credential = session.credential;
+      const revoke = () => {
+        invalidateWecomIdentity(session.sid);
+        destroySession(session.sid);
+        return NextResponse.json({ error: '请重新登录' }, { status: 401 });
+      };
+      const unavailable = () => NextResponse.json({ error: '暂时无法验证会话' }, { status: 503 });
+      const fresh = request.method !== 'GET' && request.method !== 'HEAD';
+      if (credential.kind === 'wecom' || credential.kind === 'matrix') {
+        if (!credential.token) return revoke();
+        let human = fresh ? null : getCachedWecomIdentity(session.sid);
         if (!human) {
           try {
-            const res = await fetch(getDefaultControllerUrl() + '/api/v1/me', {
-              headers: { Authorization: 'Bearer ' + token },
-              cache: 'no-store',
-              redirect: 'error',
-              signal: AbortSignal.timeout(5000),
+            const res = await fetch(getDefaultControllerUrl().replace(/\/+$/, '') + '/api/v1/me', {
+              headers: { Authorization: 'Bearer ' + credential.token },
+              cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
             });
             if (!res.ok) {
-              if ([401, 403].includes(res.status)) invalidateWecomIdentity(session.sid);
-              return NextResponse.json(
-                { error: '企业会话验证失败' },
-                { status: [401, 403].includes(res.status) ? 401 : 503 },
-              );
+              invalidateWecomIdentity(session.sid);
+              return [401, 403].includes(res.status) ? revoke() : unavailable();
             }
             const payload = (await res.json()) as WecomHumanIdentity;
-            if (
-              payload.name !== session.user ||
-              ![1, 2, 3].includes(payload.permissionLevel) ||
-              typeof payload.name !== 'string'
-            ) {
-              invalidateWecomIdentity(session.sid);
-              return NextResponse.json({ error: '请重新登录' }, { status: 401 });
-            }
+            if (!payload || payload.name !== session.user || ![1, 2, 3].includes(payload.permissionLevel))
+              return revoke();
             human = payload;
             cacheWecomIdentity(session.sid, human);
           } catch {
-            return NextResponse.json({ error: '暂时无法验证企业会话' }, { status: 503 });
+            invalidateWecomIdentity(session.sid);
+            return unavailable();
           }
         }
-        session.level = human.permissionLevel === 1 ? 3 : human.permissionLevel === 2 ? 2 : 1;
+        session.level = mapCrLevelToDashLevel(human.permissionLevel);
         session.crLevel = human.permissionLevel;
         session.teams = human.accessibleTeams ?? [];
+      } else if (credential.kind === 'controller-token') {
+        // Pasted admin tokens are not Human tokens and have no /me identity.
+        // Repeat the same admin-grade proof as the login path before local
+        // operations; a rejected token must not retain its dashboard grant.
+        let verified = fresh ? null : getCachedWecomIdentity(session.sid);
+        if (!verified) {
+          try {
+            const res = await fetch(getDefaultControllerUrl().replace(/\/+$/, '') + '/api/v1/humans?limit=1', {
+              headers: { Authorization: 'Bearer ' + credential.token },
+              cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
+            });
+            if (!res.ok) {
+              invalidateWecomIdentity(session.sid);
+              return [401, 403].includes(res.status) ? revoke() : unavailable();
+            }
+            verified = { name: session.user, permissionLevel: 1 };
+            cacheWecomIdentity(session.sid, verified);
+          } catch {
+            invalidateWecomIdentity(session.sid);
+            return unavailable();
+          }
+        }
+        session.level = 3;
+      } else if (credential.kind === 'sa') {
+        // A server SA is not proof of the user's identity. Local admin calls
+        // require the Console cookie bound at login/admin verification.
+        // Legacy unbound administrative sessions must authenticate again.
+        if (!session.consoleCookie) return revoke();
+        try {
+          const result = await validateHigressCookieString(session.consoleCookie, { fresh, strict: true });
+          if (!result.valid) return revoke();
+        } catch {
+          return unavailable();
+        }
       }
     }
+
+    if (!getSessionFromRequest(request)) return NextResponse.json({ error: '请重新登录' }, { status: 401 });
 
     // Forward the resolved identity downstream so route handlers (and the
     // Controller proxy) can apply server-side RBAC + audit attribution.

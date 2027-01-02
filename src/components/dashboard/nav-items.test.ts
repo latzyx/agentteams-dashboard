@@ -136,6 +136,14 @@ describe('UI level gate (M19 dual track)', () => {
     expect(ids).not.toContain('permissions');
   });
 
+  it('exposes SoloDev only when the enterprise admin API is usable', () => {
+    useAgentTeamsStore.setState({ enterpriseEnabled: true });
+    const item = navItems.find((i) => i.id === 'solo-dev')!;
+    expect(isNavItemVisible(item, undefined, true, 1)).toBe(false);
+    expect(isNavItemVisible(item, undefined, true, 2)).toBe(false);
+    expect(isNavItemVisible(item, undefined, true, 3)).toBe(true);
+  });
+
   it('keeps every nav item for L1 (level 3) users', () => {
     const ids = navItems
       .filter((item) => isNavItemVisible(item, undefined, true, 3))

@@ -96,9 +96,10 @@ it('exchanges the one-use ticket for an explicit wecom session, including chat a
   upstream.mockResolvedValueOnce(new Response(null, { status: 401 }));
   expect((await middleware(req(cookie, '/api/agentteams/audit'))).status).toBe(401);
 
-  upstream.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  const callsBeforeLogout = upstream.mock.calls.length;
   expect((await logout(req(cookie))).status).toBe(200);
-  expect(upstream.mock.calls.at(-1)?.[0]).toBe('http://controller/api/v1/enterprise/logout');
+  // The prior 401 already destroyed this session; logout is idempotent.
+  expect(upstream.mock.calls.length).toBe(callsBeforeLogout);
   expect(getSessionFromRequest(req(cookie))).toBeNull();
 });
 

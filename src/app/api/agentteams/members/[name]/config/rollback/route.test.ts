@@ -24,7 +24,7 @@ async function callPost(name: string, rev?: string) {
         pathname: `/api/agentteams/members/${name}/config/rollback`,
         searchParams: new URLSearchParams(rev ? { rev } : {}),
       },
-      headers: new Headers(),
+      headers: new Headers({ 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' }),
     } as never,
     { params: Promise.resolve({ name }) },
   );

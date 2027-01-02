@@ -31,7 +31,7 @@
 
 import { createHash } from 'node:crypto';
 import type { NextRequest } from 'next/server';
-import { getControllerUrl } from '../app/api/agentteams/proxy-helper';
+import { getControllerUrl, getDefaultControllerUrl } from '../app/api/agentteams/proxy-helper';
 import { backendAuthHeader, pickBackendUrl } from './backend-config';
 import { validateHomeserverUrl, HomeserverValidationError } from './homeserver-allowlist';
 
@@ -98,10 +98,10 @@ async function probe(
 
 /** Controller candidate set: the same resolution the proxy layer uses
  * (per-request override > working-first candidates > env > embedded). */
-function controllerBaseCandidates(request: NextRequest): string[] {
+function controllerBaseCandidates(request: NextRequest, trustedOnly = false): string[] {
   const out: string[] = [];
   try {
-    out.push(getControllerUrl(request));
+    out.push(trustedOnly ? getDefaultControllerUrl() : getControllerUrl(request));
   } catch {
     /* no resolvable controller address */
   }
@@ -165,10 +165,10 @@ function validateHomeserverCandidates(raw: string[]): string[] {
   return out;
 }
 
-function homeserverCandidates(request: NextRequest): string[] {
+function homeserverCandidates(request: NextRequest, trustedOnly = false): string[] {
   const raw: string[] = [];
   const headerHs = request.headers.get('x-agentteams-homeserver');
-  if (headerHs) raw.push(headerHs);
+  if (headerHs && !trustedOnly) raw.push(headerHs);
   raw.push(...serverHomeserverCandidates());
   return validateHomeserverCandidates(raw);
 }
@@ -177,12 +177,13 @@ function homeserverCandidates(request: NextRequest): string[] {
 async function resolveName(
   request: NextRequest,
   token: string,
+  trustedOnly = false,
 ): Promise<string> {
-  for (const homeserver of homeserverCandidates(request)) {
+  for (const homeserver of homeserverCandidates(request, trustedOnly)) {
     const result = await probe(
       `${homeserver}/_matrix/client/v3/account/whoami`,
       token,
-      backendAuthHeader('matrix', homeserver),
+      trustedOnly ? {} : backendAuthHeader('matrix', homeserver),
     );
     if ('networkError' in result) continue; // failover: try the next address
     if (result.status === 200) {
@@ -206,17 +207,21 @@ async function resolveName(
  */
 export async function resolveStaticIdentity(
   request: NextRequest,
+  options: { fresh?: boolean } = {},
 ): Promise<StaticIdentityResult | null> {
   const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '')?.trim();
   if (!token) return null;
 
   const key = cacheKey(token);
   const hit = cache.get(key);
-  if (hit && Date.now() < hit.expiresAt) {
+  if (!options.fresh && hit && Date.now() < hit.expiresAt) {
     return { ok: true, identity: hit.identity };
   }
 
-  const bases = controllerBaseCandidates(request);
+  if (options.fresh) cache.delete(key);
+  // Fresh authorization for Dashboard-local APIs must only trust configured
+  // identity authorities, never a browser-selected alternate backend.
+  const bases = controllerBaseCandidates(request, options.fresh);
   let allNetworkErrors = true;
 
   for (const base of bases) {
@@ -253,7 +258,7 @@ export async function resolveStaticIdentity(
         .map((t) => t.name ?? '')
         .filter(Boolean);
       if (names.length > 0) {
-        const identity: StaticIdentity = { name: await resolveName(request, token), level: 2, teams: names };
+        const identity: StaticIdentity = { name: await resolveName(request, token, options.fresh), level: 2, teams: names };
         remember(key, identity);
         return { ok: true, identity };
       }
@@ -274,7 +279,7 @@ export async function resolveStaticIdentity(
       const list = Array.isArray(data?.workers) ? data.workers : [];
       const level: 1 | 2 = list.length > 0 ? 1 : 2;
       const identity: StaticIdentity = {
-        name: await resolveName(request, token),
+        name: await resolveName(request, token, options.fresh),
         level,
         teams: [],
       };

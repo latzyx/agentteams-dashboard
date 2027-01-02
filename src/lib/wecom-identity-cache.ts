@@ -1,11 +1,11 @@
 // Short-TTL cache for Controller `/api/v1/me` results used by middleware when
-// an enterprise (WeCom) session hits a Dashboard-local route.
+// a Matrix/WeCom or separately verified Controller-token session hits a Dashboard-local route.
 //
 // Controller-proxied requests are NOT checked here: their upstream call already
 // re-authenticates the token and re-validates the Human binding. Local routes
 // (audit, speech, storage, avatars, ...) have no Controller enforcement, so
 // middleware verifies them at most once per TTL (default 10s) instead of on
-// every request. A 401/403 evicts immediately; logout evicts explicitly.
+// every read. Writes always revalidate. A 401/403 destroys the session; logout evicts explicitly.
 
 export interface WecomHumanIdentity {
   name: string;

@@ -77,7 +77,7 @@ function buildMultipartRequest(name: string, zipBytes: Uint8Array<ArrayBuffer>):
     `http://localhost/api/agentteams/workers/${encodeURIComponent(name)}/skills`,
     {
       method: 'POST',
-      headers: { 'content-type': 'multipart/form-data; boundary=----TestBoundary' },
+      headers: { 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3', 'content-type': 'multipart/form-data; boundary=----TestBoundary' },
     },
   );
   // Override formData to return a properly constructed FormData.
@@ -110,7 +110,7 @@ describe('POST /workers/[name]/skills', () => {
       'http://localhost/api/agentteams/workers/worker-1/skills',
       {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3', 'content-type': 'application/json' },
       },
     );
     const res = await POST(req, { params: Promise.resolve({ name: 'worker-1' }) });

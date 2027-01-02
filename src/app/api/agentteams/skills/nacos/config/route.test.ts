@@ -71,7 +71,7 @@ describe('GET /api/agentteams/skills/nacos/config', () => {
   it('已存配置含明文密码时，响应只回掩码占位符，不泄露明文', async () => {
     mockGetNacosConfig.mockResolvedValue({ ...SAVED_CONFIG });
 
-    const res = await GET(buildGetRequest());
+    const res = await GET(buildGetRequest(3));
     expect(res.status).toBe(200);
 
     const json = await res.json();
@@ -83,7 +83,7 @@ describe('GET /api/agentteams/skills/nacos/config', () => {
   });
 
   it('无已存配置时返回 config: null', async () => {
-    const res = await GET(buildGetRequest());
+    const res = await GET(buildGetRequest(3));
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.config).toBeNull();
@@ -91,7 +91,7 @@ describe('GET /api/agentteams/skills/nacos/config', () => {
 
   it('已存配置无密码时，响应中不含 password 字段值', async () => {
     mockGetNacosConfig.mockResolvedValue({ ...SAVED_CONFIG, password: undefined });
-    const res = await GET(buildGetRequest());
+    const res = await GET(buildGetRequest(3));
     const json = await res.json();
     expect(json.config.password).toBeUndefined();
   });

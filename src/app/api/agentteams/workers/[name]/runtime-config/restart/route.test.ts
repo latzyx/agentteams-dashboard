@@ -24,7 +24,7 @@ async function callPost(workerName: string, controllerStatus = 200) {
         pathname: `/api/agentteams/workers/${workerName}/runtime-config/restart`,
         searchParams: new URLSearchParams(),
       },
-      headers: new Headers(),
+      headers: new Headers({ 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' }),
     } as never,
     { params: Promise.resolve({ name: workerName }) },
   );

@@ -64,14 +64,12 @@ describe('GET /api/agentteams/logs/[component] (SEC-07)', () => {
     );
   });
 
-  it('denies an anonymous request with 403 via the level-defaulting path', async () => {
+  it('denies an anonymous request at the route', async () => {
     const res = await GET(makeRequest('controller', null), {
       params: Promise.resolve({ component: 'controller' }),
     });
-    // No identity header → readServerIdentity returns null → allow. The
-    // middleware at the network edge is the authoritative gate, so this
-    // mirrors the documented no-identity semantics of enforceLevelOnlyRbac.
-    expect(res.status).not.toBe(403);
+    expect(res.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('allows an L3 admin to read a whitelisted component log', async () => {

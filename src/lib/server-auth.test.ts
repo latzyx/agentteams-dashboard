@@ -18,12 +18,16 @@ describe('readServerIdentity', () => {
     expect(readServerIdentity(makeRequest(null, null))).toBeNull();
   });
 
-  it('parses name and level, defaulting to level 1', () => {
+  it('parses name and valid level', () => {
     expect(readServerIdentity(makeRequest('alice', 2))).toEqual({
       name: 'alice',
       level: 2,
       sourceIp: undefined,
     });
+  });
+
+  it('rejects missing and invalid levels rather than accepting a forged administrator level', () => {
+    for (const level of [null, 0, 4, 9, 1.5, NaN]) expect(readServerIdentity(makeRequest('alice', level))).toBeNull();
   });
 
   it('ignores x-forwarded-for by default (SEC-10: untrusted proxy)', () => {
@@ -72,9 +76,9 @@ describe('enforceServerSideRbac', () => {
     vi.restoreAllMocks();
   });
 
-  it('returns null (allow) when no identity header is present', async () => {
+  it('returns 403 when no identity header is present', async () => {
     const res = await enforceServerSideRbac(makeRequest(null, null), 'delete', 'worker', 'w1');
-    expect(res).toBeNull();
+    expect(res?.status).toBe(403);
   });
 
   it('allows admin (level 3) to delete any worker', async () => {
@@ -114,9 +118,9 @@ describe('enforceLevelOnlyRbac', () => {
     await fs.rm(tmpDir, { recursive: true, force: true });
   });
 
-  it('returns null (allow) when no identity header is present', async () => {
+  it('returns 403 when no identity header is present', async () => {
     const res = await enforceLevelOnlyRbac(makeRequest(null, null), 'delete', 'storage.bucket', 'foo');
-    expect(res).toBeNull();
+    expect(res?.status).toBe(403);
   });
 
   it('allows admin (level 3) to delete a storage bucket', async () => {

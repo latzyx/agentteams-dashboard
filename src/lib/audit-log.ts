@@ -3,17 +3,17 @@
  *
  * Stores governance events (mutations, RBAC denials, login attempts) on the
  * server so they survive client-side localStorage clears and remain
- * tamper-resistant. The format is line-delimited JSON, friendly to grep /
+ * independent of client-side state. It is not a tamper-proof central ledger. The format is line-delimited JSON, friendly to grep /
  * awk and to downstream pipelines that tail the file.
  *
  * Rotation is triggered when the active file exceeds {@link MAX_FILE_BYTES};
  * older archives keep their original date in the filename and are evicted
- * past {@link MAX_REK_FILES}.
+ * past {@link MAX_RETAINED_FILES}.
  */
 
 import { promises as fs } from 'node:fs';
-import * as fsSync from 'node:fs';
 import * as path from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 export type AuditSeverity = 'info' | 'warning' | 'error';
 
@@ -49,6 +49,22 @@ const MAX_RETAINED_FILES = 30;
 const DEFAULT_QUERY_LIMIT = 100;
 const MAX_QUERY_LIMIT = 1000;
 
+// One writer per log path in the standalone process. Cross-process log sharing
+// is unsupported; send each instance's local log to a central audit sink.
+const auditGlobal = globalThis as typeof globalThis & {
+  __agentteamsAuditQueues?: Map<string, Promise<unknown>>;
+};
+const writeQueues = auditGlobal.__agentteamsAuditQueues ??= new Map();
+function serialize<T>(filePath: string, operation: () => Promise<T>): Promise<T> {
+  const previous = writeQueues.get(filePath) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(operation);
+  writeQueues.set(filePath, next);
+  void next.finally(() => {
+    if (writeQueues.get(filePath) === next) writeQueues.delete(filePath);
+  }).catch(() => undefined);
+  return next;
+}
+
 let counter = 0;
 function generateId(timestamp: number): string {
   counter = (counter + 1) & 0xffff;
@@ -75,21 +91,26 @@ async function shouldRotate(filePath: string): Promise<boolean> {
   }
 }
 
+let archiveSequence = 0;
 function archiveName(activePath: string): string {
-  const date = new Date().toISOString().slice(0, 10);
+  const timestamp = new Date().toISOString().replace(/:/g, '-');
   const ext = path.extname(activePath);
   const base = activePath.slice(0, -ext.length);
-  return `${base}.${date}${ext}`;
+  return `${base}.${timestamp}.${String(++archiveSequence).padStart(10, '0')}.${randomUUID()}${ext}`;
 }
 
 async function rotate(filePath: string): Promise<void> {
   if (!(await shouldRotate(filePath))) return;
+  // An exclusive hard link cannot replace an existing archive. The write queue
+  // serializes rotation with both append and list operations in this process.
+  // If unlink fails, remove only our just-created link and report the failure.
   const target = archiveName(filePath);
+  await fs.link(filePath, target);
   try {
-    await fs.rename(filePath, target);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
-    throw err;
+    await fs.unlink(filePath);
+  } catch (error) {
+    await fs.unlink(target).catch(() => undefined);
+    throw error;
   }
   await pruneArchives(filePath);
 }
@@ -113,13 +134,13 @@ async function pruneArchives(activePath: string): Promise<void> {
   await Promise.all(toDelete.map((name) => fs.unlink(path.join(dir, name)).catch(() => undefined)));
 }
 
-/** Internal helper exposed for tests so concurrent appends are not blocked. */
+/** Serialized append/rotation; exposed for tests. */
 export async function appendRawLine(filePath: string, line: string): Promise<void> {
-  await ensureDir(filePath);
-  if (fsSync.existsSync(filePath)) {
+  return serialize(filePath, async () => {
+    await ensureDir(filePath);
     await rotate(filePath);
-  }
-  await fs.appendFile(filePath, line, 'utf8');
+    await fs.appendFile(filePath, line, { encoding: 'utf8', mode: 0o600 });
+  });
 }
 
 /**
@@ -140,9 +161,11 @@ export async function appendAuditEvent(input: AuditEventInput): Promise<AuditEve
     await appendRawLine(target, line);
     return record;
   } catch (err) {
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn('[audit-log] failed to append event', err);
-    }
+    // Keep the undefined return contract (explicit writes return HTTP 500,
+    // already-completed upstream mutations must not be retried). Log failure
+    // even in production, without leaking event details or file paths.
+    const code = (err as NodeJS.ErrnoException).code ?? 'UNKNOWN';
+    console.error('[audit-log] write failed; audit record not persisted', { id: record.id, code });
     return undefined;
   }
 }
@@ -160,28 +183,31 @@ function parseLine(line: string): AuditEventRecord | null {
 
 /**
  * List audit events newest-first. Reads the active file plus any
- * `audit.log.YYYY-MM-DD.jsonl` archives that overlap the query range; keeps
+ * retained legacy and uniquely named archives; keeps
  * memory bounded by `query.limit`.
  */
 export async function listAuditEvents(query: AuditQuery = {}): Promise<AuditEventRecord[]> {
   const target = resolveLogPath();
+  return serialize(target, () => readAuditEvents(target, query));
+}
+
+async function readAuditEvents(target: string, query: AuditQuery): Promise<AuditEventRecord[]> {
   const limit = Math.min(Math.max(query.limit ?? DEFAULT_QUERY_LIMIT, 1), MAX_QUERY_LIMIT);
   const from = query.from ?? 0;
   const to = query.to ?? Number.MAX_SAFE_INTEGER;
 
-  const files = await candidateFiles(target, to);
+  const files = await candidateFiles(target);
   const collected: AuditEventRecord[] = [];
 
   for (const file of files) {
     try {
       const content = await fs.readFile(file, 'utf8');
       const lines = content.split('\n');
-      // Files are appended newest-last; iterate in reverse and stop when we
-      // fall below `from` so older archives are skipped quickly.
+      // Files are appended newest-last; iterate backwards and filter each event.
       for (let i = lines.length - 1; i >= 0; i--) {
         const record = parseLine(lines[i]);
         if (!record) continue;
-          if (record.timestamp < from) break;
+          if (record.timestamp < from) continue;
           if (record.timestamp > to) continue;
           if (query.entityType && record.entity_type !== query.entityType) continue;
           if (query.actor && record.actor !== query.actor) continue;
@@ -196,7 +222,7 @@ export async function listAuditEvents(query: AuditQuery = {}): Promise<AuditEven
   return collected;
 }
 
-async function candidateFiles(activePath: string, to: number): Promise<string[]> {
+async function candidateFiles(activePath: string): Promise<string[]> {
   const dir = path.dirname(activePath);
   const base = path.basename(activePath);
   const ext = path.extname(base);
@@ -211,19 +237,12 @@ async function candidateFiles(activePath: string, to: number): Promise<string[]>
   archives.sort();
   // Newest-first across files: the active file holds the newest events,
   // then rotated archives from newest to oldest. Within each file lines are
-  // still read back-to-front, and the `from` early-stop keeps skipping the
-  // progressively older archives.
+  // still read back-to-front.
   const ordered = [base, ...archives.filter((n) => n !== base).reverse()];
-  // Stop reading archives older than `to`. Each archive's date is encoded in
-  // the filename; reuse a 00:00 UTC timestamp to compare.
-  const cutoff = new Date(to);
-  const filtered = ordered.filter((name) => {
-    const match = name.match(/\.(\d{4}-\d{2}-\d{2})/);
-    if (!match) return true;
-    if (!Number.isFinite(cutoff.getTime())) return true;
-    return new Date(`${match[1]}T23:59:59.999Z`).getTime() >= cutoff.getTime() - 24 * 3600 * 1000;
-  });
-  return filtered.map((name) => path.join(dir, name));
+  // Date in archive names is the rotation time, not the record timestamp.
+  // Only filter by individual event timestamps; a historical `to` is not a
+  // lower bound and must not hide older archives.
+  return ordered.map((name) => path.join(dir, name));
 }
 
 /** Test helper: wipe the active log and all rotated archives. */

@@ -9,7 +9,7 @@ vi.mock('../proxy-helper',() => ({
 const params = {params:Promise.resolve({kind:'agent',name:'lead'})};
 it('proxies the Controller atlas even if there is no local portrait',async()=>{
   const req = new NextRequest('http://dashboard.test/api/agentteams/avatars/agent/lead/?motion=poses-v2',
-    {headers:{'x-agentteams-user':'alice'}});
+    {headers:{'x-agentteams-user':'alice','x-agentteams-user-level':'1'}});
   const response=await GET(req,params);
   expect(proxyToAgentTeams).toHaveBeenCalledWith(req,'http://controller','/api/v1/avatars/agent/lead?motion=poses-v2',
     expect.objectContaining({stream:true,passthroughHeaders:expect.arrayContaining(['x-agentteams-avatar-motion'])}));

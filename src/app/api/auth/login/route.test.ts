@@ -105,7 +105,7 @@ function installFetch(opts: ScenarioOpts = {}) {
 
 /** Console track answers: a successful admin login. */
 function consoleOk() {
-  vi.mocked(callHigressConsole).mockResolvedValue({ response: new Response(null, { status: 200 }), body: {} });
+  vi.mocked(callHigressConsole).mockResolvedValue({ response: new Response(null, { status: 200, headers: { 'set-cookie': '_hi_sess=console-bound; HttpOnly' } }), body: {} });
 }
 /** Console track answers: credentials rejected. */
 function consoleRejected() {
@@ -295,7 +295,7 @@ describe('Human login through Controller', () => {
 
   // ── Pre-1.4 Controller: no /me → legacy fallback ─────────────────────
 
-  it('falls back to the SA Human lookup on a Controller without /me (L1)', async () => {
+  it('rejects a legacy L1 without continuous proof of its admin identity', async () => {
     vi.mocked(getAuthToken).mockResolvedValue('sa-token');
     consoleRejected();
     const fetchMock = installFetch({
@@ -304,22 +304,12 @@ describe('Human login through Controller', () => {
       saHuman: { status: 200, body: { name: 'luo', permissionLevel: 1 } },
     });
     const res = await POST(request({ username: 'luo' }));
-    expect(res.status).toBe(200);
-    const data = await res.json();
-    expect(data.mode).toBe('matrix');
-    expect(data.user).toEqual({ username: 'luo', level: 3 });
-    // The old Controller rejects L1 Matrix tokens on the data plane: the
-    // session rides the server-side SA credential (never the cookie).
-    const cookie = res.headers.get('set-cookie')!;
-    expect(cookie).not.toContain('sa-token');
-    expect(cookie).not.toContain('own-matrix-token');
-    expect(sessionFrom(res)?.credential).toEqual({ kind: 'sa' });
-    // The SA lookup used the server token against the Human endpoint.
+    expect(res.status).toBe(401);
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(await res.json()).toMatchObject({ success: false });
     expect(fetchMock).toHaveBeenCalledWith('http://controller.test:8090/api/v1/humans/luo', expect.objectContaining({
       headers: expect.objectContaining({ Authorization: 'Bearer sa-token' }),
     }));
-    // The Matrix token is still returned to the client for chat only.
-    expect(data.matrix.accessToken).toBe('own-matrix-token');
   });
 
   it('falls back to the own-token L2 probe when no SA credential is configured', async () => {
@@ -728,7 +718,7 @@ describe('Human login through Controller', () => {
     vi.stubEnv('AGENTTEAMS_HIGRESS_ADAPTER_MODE', 'external');
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    vi.mocked(callHigressConsole).mockResolvedValue({ response: new Response(null, { status: 200 }), body: {} });
+    consoleOk();
     const res = await POST(request());
     expect(res.status).toBe(200);
     expect((await res.json()).matrix).toBeNull();

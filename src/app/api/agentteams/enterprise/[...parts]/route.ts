@@ -120,6 +120,52 @@ function upstreamURL(path: string): string {
   return enterpriseUrl() + '/' + path;
 }
 
+// Forward only parameters belonging to each public API contract. The path
+// itself never contains a query string (important for Controller root routing).
+function allowedQuery(request: NextRequest, path: string): URLSearchParams {
+  let keys: string[] = [];
+  if (request.method === 'GET') {
+    if (path === 'quotas/status') keys = ['subject', 'team'];
+    if (path === 'usage') keys = ['subject', 'dimension', 'window', 'from', 'to', 'groupBy'];
+    if (/^tasks\/[^/]+\/git\/status$/.test(path)) keys = ['team'];
+    if (/^tasks\/[^/]+\/git\/diff$/.test(path)) keys = ['repo', 'executionId', 'team'];
+  }
+  if (request.method === 'POST' && /^tasks\/[^/]+\/git\/(prepare|commit)$/.test(path)) keys = ['team'];
+  if (request.method === 'DELETE' && (path.startsWith('agent-shares/') || path.startsWith('sync-sources/'))) keys = ['revision'];
+  const query = new URLSearchParams();
+  for (const key of keys) {
+    const value = request.nextUrl.searchParams.get(key);
+    if (value) query.set(key, value);
+  }
+  return query;
+}
+
+class BodyTooLarge extends Error {}
+async function readBoundedBody(request: Request, limit: number): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  if (!request.body) return undefined;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        void reader.cancel().catch(() => undefined);
+        throw new BodyTooLarge();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+  return body;
+}
+
 async function forward(
   request: NextRequest,
   path: string,
@@ -131,9 +177,9 @@ async function forward(
   if (Number(request.headers.get('content-length')) > limit) return new Response(null, { status: 413 });
   const headers = { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' };
   try {
-    const body = method === 'POST' || method === 'PUT' ? await request.arrayBuffer() : undefined;
-    if (body && body.byteLength > limit) return new Response(null, { status: 413 });
-    const upstream = await fetch(upstreamURL(path), {
+    const body = method === 'POST' || method === 'PUT' ? await readBoundedBody(request, limit) : undefined;
+    const query = allowedQuery(request, path).toString().replace(/\+/g, '%20');
+    const upstream = await fetch(upstreamURL(path) + (query ? '?' + query : ''), {
       method,
       body,
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
@@ -147,7 +193,8 @@ async function forward(
       ]),
     });
     return new Response(upstream.body, { status: upstream.status, headers });
-  } catch {
+  } catch (error) {
+    if (error instanceof BodyTooLarge) return new Response(null, { status: 413, headers });
     return Response.json({ error: '连接中断，请刷新并核对操作结果' }, { status: 502, headers });
   }
 }
@@ -206,13 +253,6 @@ async function handle(request: NextRequest, ctx: { params: Promise<{ parts: stri
     return Response.json({ error: '需要管理员权限' }, { status: 403 });
   const token = session.credential.kind === 'sa' ? await getAuthToken() : session.credential.token;
   if (!token) return Response.json({ error: '当前登录未绑定 Controller 凭据' }, { status: 403 });
-  // Share deletion carries the optimistic-lock revision as a query parameter;
-  // forward only that fixed parameter and never arbitrary query strings.
-  const revision = request.nextUrl.searchParams.get('revision');
-  const forwardPath =
-    method === 'DELETE' && path.startsWith('agent-shares/') && revision
-      ? path + '?revision=' + encodeURIComponent(revision)
-      : path;
-  return forward(request, forwardPath, token, request.signal);
+  return forward(request, path, token, request.signal);
 }
 export { handle as GET, handle as POST, handle as PUT, handle as DELETE };

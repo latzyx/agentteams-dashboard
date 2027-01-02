@@ -18,6 +18,8 @@ import {
 import { enforceLevelOnlyRbac } from '@/lib/server-auth';
 
 export async function GET(request: NextRequest) {
+  const denied = await enforceLevelOnlyRbac(request, 'view', 'skill', 'catalog');
+  if (denied) return denied;
   const bucket = getMinioBucket();
   if (!bucket) {
     return NextResponse.json({ error: 'MinIO 未配置' }, { status: 503 });

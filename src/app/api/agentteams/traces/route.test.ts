@@ -10,7 +10,8 @@ import { GET } from './route';
 afterEach(() => vi.clearAllMocks());
 it('requires an authenticated and verified resource scope', async () => {
   expect((await GET(new NextRequest('http://localhost/api/agentteams/traces'))).status).toBe(401);
-  const request = new NextRequest('http://localhost/api/agentteams/traces', { headers: { 'x-agentteams-user': 'alice' } });
+  expect((await GET(new NextRequest('http://localhost/api/agentteams/traces', { headers: { 'x-agentteams-user': 'alice' } }))).status).toBe(401);
+  const request = new NextRequest('http://localhost/api/agentteams/traces', { headers: { 'x-agentteams-user': 'alice', 'x-agentteams-user-level': '1' } });
   vi.mocked(getTraceScope).mockRejectedValue(new TracingError(403, 'scope denied'));
   expect((await GET(request)).status).toBe(403);
   expect(observabilityController).not.toHaveBeenCalled();

@@ -34,7 +34,7 @@ Dashboard 通过同源 Next.js 路由代理企业版能力，浏览器只需访�
   - 非管理员会话允许 `me`、`session/token`、`endpoints`、`endpoints/*/v1/chat/completions`、`im/options`、任务 Git 路由（`tasks/{id}/git/{status,diff,prepare,commit}`，Controller 按任务归属/团队校验），以及只读的 `quotas*`、`usage`、`repositories*`、`resources`、`agent-shares`、`agent-shares/{kind}/{name}`、`teams/{team}/agents`（Controller 继续按 Human permissionLevel 的 accessibleTeams / accessibleWorkers 与主体 scope 收敛）；其余管理接口与所有写请求（含 `PUT quotas/{kind}/{name}`、`POST/PUT/DELETE repositories`、`POST/PUT/DELETE agent-shares*`）仍要求 dashboard level 3 管理员；
   - 请求体上限 128 KiB（chat completions 为 4 MiB），超限返回 413；
   - 上游不可达/连接中断返回 502，不自动重放写请求；
-  - 响应统一 `Cache-Control: no-store`。
+  - 响应统一 `Cache-Control: no-store`，请求体按流读取至约定上限，超限不转发。Git、额度、使用量、共享与同步来源查询只转发各接口明确约定的参数。
 - SA 会话使用服务端 Controller token；Human / WeCom 会话转发各自的用户 token（由 Controller 执行最终鉴权与 Human 绑定复核）。
 
 ### 2.2 外部 OpenAI 兼容调用
@@ -89,7 +89,7 @@ Content-Type: application/json
 - `/api/v1/me` 返回 401/403、或返回的 `name`/`permissionLevel` 与会话不匹配：立即驱逐缓存并返回 401，要求重新登录；
 - 上游超时/网络错误/5xx：返回 503（fail closed，不提供 stale-if-error 窗口）；
 - 退出登录、重新扫码登录换会话时主动驱逐对应会话缓存；
-- 权限变更在本地路由上最多延迟一个 TTL（10 秒）；Controller 代理路由实时生效。
+- 本地读请求的 Matrix / WeCom 和已验证 Controller 管理令牌权限变更最多延迟一个 TTL（10 秒）；本地写请求每次重新验证。明确 401/403 或身份不符会销毁对应 Dashboard 会话，而不是让旧 Cookie 下次恢复。Controller 代理路由仍执行自身鉴权。无状态 Bearer 模式的 Dashboard 本地接口不复用缓存身份，每次重新验证，Controller 代理仍保留现有缓存和上游鉴权。旧版仅绑定 SA 而无可核实 Console Cookie 的管理员会话不能访问 Dashboard API，请使用正式 Console 登录或 Controller 管理令牌重新认证。Console 本地读采用 Console 校验缓存（最长 30 秒），写请求实时验证。
 
 ## 4. 企业版页面的数据刷新与按钮显示
 
@@ -167,6 +167,10 @@ Content-Type: application/json
 - API 客户端集中封装在 `src/lib/agent-shares-api.ts`：Share 对象字段 `agentKind, agentName, team, permission, revision, createdAt, updatedAt`；归一化兼容 camelCase / snake_case 与数组或 `{shares|agentShares|agents|items|data|records}` 包装，过滤缺少必填字段或非法枚举的条目；错误码 400/403/404/409/503 保留后端消息，409 统一补充「请刷新后重试」。
 - 资源/智能体展示联动：`src/components/dashboard/sections/enterprise/shared.tsx` 的 `Resources` 类型补充 `workers[].shared/permission`、`deployTargets`、`sharedAgents`；MCP 工具授权、版本与发布（部署目标）、权限配置（Agent 范围多选）对团队共享来源的智能体标注「团队共享」。
 
+## 5.7 一人团队权限
+
+当前 Controller / Dashboard 代理的一人团队接口均仅限 Dashboard level 3 管理员，因此菜单与直接页面路由同样仅对管理员可见。尚未实现项目级普通成员授权，不把隐藏按钮当作数据隔离。
+
 ## 6. 已知限制（与 `docs/design/enterprise.md` 呼应）
 
 - MCP 工具授权、Session 自动弹性、云 VPC / 远程 Agent / 自定义镜像与生产版本发布由 Controller 企业服务执行；页面不再标注「实验能力」。若部署显式使用本地 Mock 适配器（`provider=mock` 或 `AGENTTEAMS_ENTERPRISE_MOCK=1`），页面会按实际 provider / 选项显示 Mock 提示。无 URL 目标的 Endpoint 在未启用 mock 时返回 502。
@@ -178,6 +182,13 @@ Content-Type: application/json
 - 额度功能默认关闭（`AGENTTEAMS_QUOTA_ENABLED=0`）：关闭时 Controller 不注册 `/api/v1/quotas*` 与 `/api/v1/usage`，额度页会明确提示未启用；打开后额度策略采用对象存储条件写（`quota/` 前缀）与整数 `revision` 乐观锁，租户/组织层级由 Controller 继承链（最严者生效）计算。前端不提供计费/出账能力。
 - 本地 Git P0 仅覆盖仓库注册与 `prepare/status/diff/commit`；merge、rollback、publish/PR、冲突自动处理与内部 bare 仓库属于后续阶段，仓库页与 Git 面板不展示未实现的发布/合并按钮。删除仓库不会清理已有 mirror/worktree（P1 GC）。
 - 任务列表接口当前不返回逐任务用量，列表用量环仅在任务行携带 `usage`/`quotaPaused` 字段时显示；完整额度用量以任务详情（`GET /api/v1/tasks/{id}`）为准。
+
+## 6.1 本地审计写入和持久任务
+
+- 每个 Dashboard 实例的本地 JSONL 路径由单进程独占；追加、轮转与读取序列化，归档名含毫秒时间、序列与随机后缀，不覆盖同日历史归档。支持读取旧版日期归档。使用支持 hardlink 的本地卷（例如 Linux ext4/NTFS）。不要让多个实例共享活跃日志文件。
+- 本地日志不是防篡改账本；保留最近 30 个归档。生产写入失败记录不含事件内容的错误日志；显式提交审计失败会返回错误。已完成的业务操作不会因审计追加失败而自动重放。集中持久审计、告警投递与强一致业务事务需后续完善。
+- 企业代理仍使用固定上游超时；SoloDev 长时操作应进一步服务化为持久、可查询任务，不能简单增加超时或自动重放。
+- 自定义 Skill 覆盖仍不提供版本级原子切换；请避免同时覆盖同名技能，保留备份；后续需 Controller/MinIO 双侧版本化和兼容迁移。
 
 ## 7. 验证命令
 

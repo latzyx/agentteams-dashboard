@@ -93,8 +93,8 @@ describe('teams files 读路由 × 真实 RBAC 引擎（SEC-03 端到端）', ()
     expect(res.status).toBe(404);
   });
 
-  it('无身份头（middleware 之外）默认按 level 1 放行 view，维持现状语义', async () => {
+  it('无身份头时拒绝路由读取', async () => {
     const res = await listFiles('t1');
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
   });
 });

@@ -36,7 +36,7 @@ vi.mock('./matrix', () => ({
   exportMatrixMessages: vi.fn(),
 }));
 
-function buildRequest(rawBody: string, level?: number): NextRequest {
+function buildRequest(rawBody: string, level = 3): NextRequest {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (level !== undefined) {
     headers[SERVER_USER_HEADER] = level === 3 ? 'admin' : 'observer';

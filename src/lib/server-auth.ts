@@ -40,12 +40,13 @@ export function readServerIdentity(request: NextRequest): ServerIdentity | null 
   const name = request.headers.get(SERVER_USER_HEADER);
   if (!name) return null;
   const levelRaw = request.headers.get(SERVER_USER_LEVEL_HEADER);
-  // 会话级别（dashboard 自己的标尺，3=最高）；缺头/非法值 → 1（最低权限）。
+  // 会话级别（dashboard 自己的标尺，3=最高）；缺头/非法值直接拒绝。
   // 与 CR 的 permissionLevel 标尺相反（那里 1=管理员）——映射在 login route。
-  const level = levelRaw ? Number(levelRaw) : 1;
+  const level = Number(levelRaw);
+  if (![1, 2, 3].includes(level)) return null;
   return {
     name,
-    level: Number.isFinite(level) ? level : 1,
+    level,
     sourceIp: resolveAuditSourceIp(request),
   };
 }
@@ -100,12 +101,8 @@ export function evaluateServerSideRbac(input: RbacEnforcementInput): RbacEnforce
  * Convenience wrapper for route handlers: when RBAC denies, returns a 403
  * `NextResponse`; otherwise returns `null` so the handler can proceed.
  *
- * If the request carries no server-injected identity (test paths,
- * `AGENTTEAMS_AUTH_DISABLED=true`, or any code path that bypassed
- * middleware) the function returns `null` so the handler can proceed —
- * the middleware gate at the network edge remains the authoritative
- * authentication check. This keeps the function side-effect-free for
- * callers that do not yet wire identity headers.
+ * Missing or invalid middleware identity is rejected defensively. In local
+ * auth-disabled mode middleware itself provides the explicit local identity.
  */
 export async function enforceServerSideRbac(
   request: NextRequest,
@@ -119,7 +116,7 @@ export async function enforceServerSideRbac(
   // 直连 MinIO 的路由（storage/*、packages、skills）没有 Controller 兜底，
   // 这里必须先行拦截越权写。
   const identity = readServerIdentity(request);
-  if (!identity) return null;
+  if (!identity) return NextResponse.json({ success: false, error: '无法验证请求身份' }, { status: 403 });
   const result = evaluateServerSideRbac({ identity, action, resourceType, resourceName });
   if (result.allowed) return null;
   return NextResponse.json(
@@ -132,8 +129,8 @@ export async function enforceServerSideRbac(
  * Level-only RBAC check for global resources (storage, skill catalog,
  * gateway routes, etc.) that are not partitioned per-team / per-worker.
  * Bypasses the resource-scoping logic in `rbac-engine` and answers only
- * whether the permission level grants the requested action. Mirrors
- * `enforceServerSideRbac` semantics for the no-identity path.
+ * whether the permission level grants the requested action. Missing identity
+ * is denied here just as in enforceServerSideRbac.
  */
 export async function enforceLevelOnlyRbac(
   request: NextRequest,
@@ -145,7 +142,7 @@ export async function enforceLevelOnlyRbac(
   // Controller 原生 per-token RBAC 并行生效；直连 MinIO 的路由没有
   // Controller 兜底，stateless 模式下也照常执行等级检查。
   const identity = readServerIdentity(request);
-  if (!identity) return null;
+  if (!identity) return NextResponse.json({ success: false, error: '无法验证请求身份' }, { status: 403 });
   if (checkPermissionByLevel(identity.level, action)) return null;
   await appendAuditEvent({
     actor: identity.name,

@@ -37,15 +37,15 @@ vi.mock('@/lib/minio-client', () => {
 });
 
 /** Build a NextRequest that pretends to be multipart by mocking formData.
- *  `level` 模拟 middleware 注入的会话身份；缺省 = 无身份头（测试路径）。 */
+ *  `level` 模拟 middleware 注入的会话身份；缺省模拟已验证管理员；null 模拟无身份头。 */
 function buildMultipartRequest(
   zipBytes: Uint8Array<ArrayBuffer>,
-  level?: number,
+  level: number | null = 3,
 ): NextRequest {
   const headers: Record<string, string> = {
     'content-type': 'multipart/form-data; boundary=----TestBoundary',
   };
-  if (level !== undefined) {
+  if (level !== null) {
     headers[SERVER_USER_HEADER] = level === 3 ? 'admin' : 'observer';
     headers[SERVER_USER_LEVEL_HEADER] = String(level);
   }
@@ -69,7 +69,7 @@ describe('POST /packages', () => {
   it('rejects non-multipart requests', async () => {
     const req = new NextRequest('http://localhost/api/agentteams/packages', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { [SERVER_USER_HEADER]: 'admin', [SERVER_USER_LEVEL_HEADER]: '3', 'content-type': 'application/json' },
     });
     const res = await POST(req);
     expect(res.status).toBe(400);
@@ -78,7 +78,7 @@ describe('POST /packages', () => {
   it('returns 400 when file is missing', async () => {
     const req = new NextRequest('http://localhost/api/agentteams/packages', {
       method: 'POST',
-      headers: { 'content-type': 'multipart/form-data; boundary=----TestBoundary' },
+      headers: { [SERVER_USER_HEADER]: 'admin', [SERVER_USER_LEVEL_HEADER]: '3', 'content-type': 'multipart/form-data; boundary=----TestBoundary' },
     });
     req.formData = async () => new FormData();
     const res = await POST(req);
@@ -88,7 +88,7 @@ describe('POST /packages', () => {
   it('returns 400 for non-zip files', async () => {
     const req = new NextRequest('http://localhost/api/agentteams/packages', {
       method: 'POST',
-      headers: { 'content-type': 'multipart/form-data; boundary=----TestBoundary' },
+      headers: { [SERVER_USER_HEADER]: 'admin', [SERVER_USER_LEVEL_HEADER]: '3', 'content-type': 'multipart/form-data; boundary=----TestBoundary' },
     });
     req.formData = async () => {
       const form = new FormData();
@@ -156,12 +156,10 @@ describe('POST /packages L3 写门 (rbac)', () => {
     );
   });
 
-  it('无身份头（middleware 之外的测试路径）按文档语义放行，而非 403', async () => {
-    // enforceLevelOnlyRbac 对无身份请求返回 null（放行）：边缘鉴权由
-    // middleware 承担（无会话 → 401，见 src/middleware.ts），与
-    // logs/[component] 路由对同一语义的既有断言一致。
-    const req = buildMultipartRequest(validZip);
+  it('无身份头时拒绝写入，不触发 MinIO', async () => {
+    const req = buildMultipartRequest(validZip, null);
     const res = await POST(req);
-    expect(res.status).not.toBe(403);
+    expect(res.status).toBe(403);
+
   });
 });

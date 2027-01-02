@@ -30,7 +30,7 @@ describe('GET /api/agentteams/workers/[name]/files', () => {
       { prefix: 'manager/logs/' },
     ]));
 
-    const response = await GET(new NextRequest('http://localhost'), {
+    const response = await GET(new NextRequest('http://localhost', { headers: { 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' } }), {
       params: Promise.resolve({ name: 'manager' }),
     });
 
@@ -50,7 +50,7 @@ describe('GET /api/agentteams/workers/[name]/files', () => {
       .mockReturnValueOnce(createObjectStream([]))
       .mockReturnValueOnce(createObjectStream([{ name: 'agents/ce1/AGENTS.md', size: 120 }]));
 
-    const response = await GET(new NextRequest('http://localhost'), {
+    const response = await GET(new NextRequest('http://localhost', { headers: { 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' } }), {
       params: Promise.resolve({ name: 'ce1' }),
     });
 
@@ -63,7 +63,7 @@ describe('GET /api/agentteams/workers/[name]/files', () => {
   });
 
   it('rejects an unsafe Worker name', async () => {
-    const response = await GET(new NextRequest('http://localhost'), {
+    const response = await GET(new NextRequest('http://localhost', { headers: { 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' } }), {
       params: Promise.resolve({ name: '../manager' }),
     });
 
@@ -79,7 +79,7 @@ describe('GET /api/agentteams/workers/[name]/files', () => {
       { prefix: 'w1/memory/' },
     ]));
 
-    const response = await GET(new NextRequest('http://localhost'), {
+    const response = await GET(new NextRequest('http://localhost', { headers: { 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' } }), {
       params: Promise.resolve({ name: 'w1' }),
     });
 

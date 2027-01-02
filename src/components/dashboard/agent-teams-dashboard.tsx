@@ -120,6 +120,7 @@ export const sectionMap: Record<string, React.ComponentType> = {
 };
 
 export const pageDescriptions: Record<string, string> = {
+  organization: '管理企业组织架构、同步来源和授权规则。',
   settings: '管理 AgentTeams 的连接、聊天、外观和扩展配置。',
   overview: '查看工作区的任务进展、团队和资源概况。',
   'my-teams': '在已加入的团队群聊中查看协作记录并参与讨论。',

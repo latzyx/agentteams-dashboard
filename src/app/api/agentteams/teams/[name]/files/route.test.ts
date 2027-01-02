@@ -23,7 +23,7 @@ describe('GET /api/agentteams/teams/[name]/files', () => {
         { name: 'teams/sysdev/readme.md', size: 12 },
       ]),
     );
-    const req = new NextRequest('http://localhost/api/agentteams/teams/sysdev/files');
+    const req = new NextRequest('http://localhost/api/agentteams/teams/sysdev/files', { headers: { 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' } });
     const res = await GET(req, { params: Promise.resolve({ name: 'sysdev' }) });
     expect(res.status).toBe(200);
     expect(listObjects).toHaveBeenCalledWith('agentteams-data', 'teams/sysdev/', false);
@@ -40,7 +40,7 @@ describe('GET /api/agentteams/teams/[name]/files', () => {
       streamOf([{ prefix: 'teams/sysdev/shared/tasks/' }]),
     );
     const req = new NextRequest(
-      'http://localhost/api/agentteams/teams/sysdev/files?prefix=teams%2Fsysdev%2Fshared%2F',
+      'http://localhost/api/agentteams/teams/sysdev/files?prefix=teams%2Fsysdev%2Fshared%2F', { headers: { 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' } },
     );
     const res = await GET(req, { params: Promise.resolve({ name: 'sysdev' }) });
     expect(res.status).toBe(200);
@@ -50,7 +50,7 @@ describe('GET /api/agentteams/teams/[name]/files', () => {
   });
 
   it('rejects invalid team names', async () => {
-    const req = new NextRequest('http://localhost/api/agentteams/teams/bad%2Fname/files');
+    const req = new NextRequest('http://localhost/api/agentteams/teams/bad%2Fname/files', { headers: { 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' } });
     const res = await GET(req, { params: Promise.resolve({ name: 'bad/name' }) });
     expect(res.status).toBe(400);
   });

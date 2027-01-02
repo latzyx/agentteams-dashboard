@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as os from 'node:os';
@@ -124,6 +124,44 @@ describe('rotation', () => {
     expect(names.indexOf('active')).toBeLessThan(names.indexOf('archived'));
     expect(events[0].id).toBe(fresh?.id);
     expect(events[events.length - 1].id).toBe(old?.id);
+  });
+
+  it('preserves every record across repeated same-day rotation and concurrent appends', async () => {
+    await appendAuditEvent({ entity_type: 'system', entity_name: 'original', action: 'write' });
+    await fs.appendFile(logPath, 'x'.repeat(10 * 1024 * 1024) + '\n');
+    await appendAuditEvent({ entity_type: 'system', entity_name: 'second', action: 'write' });
+    await fs.appendFile(logPath, 'x'.repeat(10 * 1024 * 1024) + '\n');
+    await Promise.all(Array.from({ length: 20 }, (_, i) =>
+      appendAuditEvent({ entity_type: 'system', entity_name: 'new-' + i, action: 'write' })));
+    const names = (await listAuditEvents({ limit: 100 })).map(event => event.entity_name);
+    expect(names).toHaveLength(22);
+    expect(new Set(names).size).toBe(22);
+    expect(names.slice(-2)).toEqual(['second', 'original']);
+    expect((await fs.readdir(tmpDir)).filter(name => name !== path.basename(logPath))).toHaveLength(2);
+  });
+
+  it('includes older archives in historical upper-bound queries', async () => {
+    const old = { id: 'old', timestamp: Date.parse('2026-01-01T00:00:00Z'), entity_type: 'system', entity_name: 'old', action: 'write' };
+    await fs.writeFile(path.join(tmpDir, 'audit.log.2026-01-02.jsonl'), JSON.stringify(old) + '\n');
+    expect((await listAuditEvents({ to: Date.parse('2026-02-01T00:00:00Z') })).map(event => event.id)).toEqual(['old']);
+  });
+
+  it('reports production write failures without disclosing audit payloads', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const blocked = path.join(tmpDir, 'blocked');
+      await fs.writeFile(blocked, 'not a directory');
+      setAuditLogPathForTests(path.join(blocked, 'audit.jsonl'));
+      expect(await appendAuditEvent({ entity_type: 'system', entity_name: 'sensitive', action: 'secret' })).toBeUndefined();
+      expect(errorLog).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(errorLog.mock.calls)).not.toContain('sensitive');
+      expect(JSON.stringify(errorLog.mock.calls)).not.toContain('secret');
+    } finally {
+      errorLog.mockRestore();
+      vi.unstubAllEnvs();
+      setAuditLogPathForTests(logPath);
+    }
   });
 
   it('prunes oldest archives beyond MAX_RETAINED_FILES (30)', async () => {

@@ -11,7 +11,7 @@ import { POST } from './route';
 function callPOST(name: string) {
   const req = new NextRequest(
     `http://localhost/api/agentteams/workers/${encodeURIComponent(name)}/restart`,
-    { method: 'POST' },
+    { method: 'POST', headers: { 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' } },
   );
   return POST(req, { params: Promise.resolve({ name }) });
 }

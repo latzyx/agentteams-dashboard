@@ -55,6 +55,18 @@ describe('resolveStaticIdentity (F7 static-mode identity ladder)', () => {
     expect(calls).toEqual(['http://127.0.0.1:1/api/v1/me']);
   });
 
+  it('fresh local authorization ignores caller-selected Controller addresses', async () => {
+    const calls = mockProbes([
+      { prefix: 'http://127.0.0.1:1/api/v1/me', status: 200, body: { name: 'configured', permissionLevel: 3 } },
+      { prefix: 'http://fake.local/api/v1/me', status: 200, body: { name: 'forged', permissionLevel: 1 } },
+    ]);
+    const request = new NextRequest('http://dashboard.test/api/agentteams/audit?controllerUrl=http://fake.local', {
+      headers: { authorization: 'Bearer fixture' },
+    });
+    expect(await resolveStaticIdentity(request, { fresh: true })).toMatchObject({ ok: true, identity: { name: 'configured', level: 1 } });
+    expect(calls).toEqual(['http://127.0.0.1:1/api/v1/me']);
+  });
+
   it('admin-grade token (humans list 200) → level 3, name admin', async () => {
     mockProbes([
       { prefix: 'http://127.0.0.1:1/api/v1/humans', status: 200, body: { humans: [] } },

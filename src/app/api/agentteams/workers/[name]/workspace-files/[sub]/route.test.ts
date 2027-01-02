@@ -146,7 +146,7 @@ function installFetch() {
 function call(sub: string, query = '', name = 'w1', cookie?: string) {
   const url = `http://localhost/api/agentteams/workers/${encodeURIComponent(name)}/workspace-files/${sub}${query}`;
   return GET(
-    new NextRequest(url, { method: 'GET', headers: cookie ? { cookie } : undefined }),
+    new NextRequest(url, { method: 'GET', headers: { 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3', ...(cookie ? { cookie } : {}) } }),
     { params: Promise.resolve({ name, sub }) },
   );
 }
@@ -447,7 +447,7 @@ describe('/workers/[name]/workspace-files/[sub] PUT（Controller 写回）', () 
     return PUT(
       new NextRequest(url, {
         method: 'PUT',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' },
         body: JSON.stringify({ content }),
       }),
       { params: Promise.resolve({ name: 'w1', sub }) },

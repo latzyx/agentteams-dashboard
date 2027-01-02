@@ -36,7 +36,7 @@ function makeRequest(path: string, init: { method?: string; body?: string } = {}
   url.searchParams.set('controllerUrl', controllerUrl);
   return new NextRequest(url, {
     method: init.method ?? 'GET',
-    headers: init.body ? { 'content-type': 'application/json' } : undefined,
+    headers: { 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3', ...(init.body ? { 'content-type': 'application/json' } : {}) },
     body: init.body,
   });
 }

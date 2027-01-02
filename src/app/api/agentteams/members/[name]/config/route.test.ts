@@ -30,7 +30,7 @@ async function callGet(workerName: string, controllerStatus = 200) {
         pathname: `/api/agentteams/members/${workerName}/config`,
         searchParams: new URLSearchParams(),
       },
-      headers: new Headers(),
+      headers: new Headers({ 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' }),
     } as never,
     { params: Promise.resolve({ name: workerName }) },
   );
@@ -86,7 +86,7 @@ async function callPut(workerName: string, rev?: string) {
         pathname: `/api/agentteams/members/${workerName}/config`,
         searchParams: new URLSearchParams(rev ? { 'if-rev': rev } : {}),
       },
-      headers: new Headers(),
+      headers: new Headers({ 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' }),
       text: async () => body,
     } as never,
     { params: Promise.resolve({ name: workerName }) },

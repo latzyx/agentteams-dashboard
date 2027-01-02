@@ -8,7 +8,7 @@ it('requires login and forwards only Task identity and Team to the fixed Control
   const context = { params: Promise.resolve({ taskId: 'main' }) };
   expect((await GET(new NextRequest('http://localhost/api/agentteams/traces/tasks/main'), context)).status).toBe(401);
   vi.mocked(observabilityController).mockResolvedValue(NextResponse.json({ task_id: 'main' }));
-  const request = new NextRequest('http://localhost/api/agentteams/traces/tasks/main?team=own&controllerUrl=http://untrusted&worker=foreign', { headers: { 'x-agentteams-user': 'alice' } });
+  const request = new NextRequest('http://localhost/api/agentteams/traces/tasks/main?team=own&controllerUrl=http://untrusted&worker=foreign', { headers: { 'x-agentteams-user': 'alice', 'x-agentteams-user-level': '1' } });
   expect((await GET(request, context)).status).toBe(200);
   expect(observabilityController).toHaveBeenCalledWith(request, '/api/v1/tasks/main/traces?team=own', 'GET', undefined, 90000);
 });

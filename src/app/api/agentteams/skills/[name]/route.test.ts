@@ -35,6 +35,7 @@ const baseMetadata = {
 const callPut = async (body: Record<string, unknown>) => {
   const req = new NextRequest('http://localhost/api/agentteams/skills/my-skill', {
     method: 'PUT',
+    headers: { 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' },
     body: JSON.stringify(body),
   });
   const ctx = { params: Promise.resolve({ name: 'my-skill' }) };

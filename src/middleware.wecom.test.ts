@@ -8,6 +8,8 @@ import {
   SESSION_COOKIE_NAME,
 } from '@/lib/dashboard-session';
 import { __resetWecomIdentityCacheForTests } from '@/lib/wecom-identity-cache';
+import { validateHigressCookieString } from '@/lib/api-auth';
+vi.mock('@/lib/api-auth', () => ({ validateHigressCookieString: vi.fn() }));
 
 vi.mock('./app/api/agentteams/proxy-helper', () => ({
   getDefaultControllerUrl: () => 'http://controller',
@@ -114,9 +116,56 @@ describe('middleware WeCom enterprise session validation (M7)', () => {
     // Force expiry to make the next call revalidate.
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 20_000);
     expect((await middleware(wecomRequest('/api/agentteams/audit', cookie))).status).toBe(401);
-    // A revoked session stays denied on the next request as well (refetched).
-    expect((await middleware(wecomRequest('/api/agentteams/audit', cookie))).status).toBe(200);
+    // A definitively revoked session cannot resurrect on the next request.
+    expect((await middleware(wecomRequest('/api/agentteams/audit', cookie))).status).toBe(401);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('revalidates Matrix local reads and every write, applying demotion and permanent revocation', async () => {
+    const cookie = SESSION_COOKIE_NAME + '=' + createSession({
+      user: 'matrix-a', crLevel: 1, credential: { kind: 'matrix', token: 'matrix-token' },
+    }).cookieValue;
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ name: 'matrix-a', permissionLevel: 1 }))
+      .mockResolvedValueOnce(Response.json({ name: 'matrix-a', permissionLevel: 3 }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const local = (method: string, path = '/api/agentteams/audit') => middleware(new NextRequest('http://dashboard.test' + path, {
+      method, headers: { cookie, 'x-agentteams-user-level': '3' },
+    }));
+    expect(forwardedLevel(await local('GET'))).toBe('3');
+    expect(forwardedLevel(await local('POST', '/api/agentteams/skills'))).toBe('1');
+    expect((await local('POST', '/api/agentteams/skills')).status).toBe(401);
+    expect((await local('GET')).status).toBe(401);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('revalidates a controller-token before a local operation, and revokes on rejection', async () => {
+    const cookie = SESSION_COOKIE_NAME + '=' + createSession({
+      user: 'controller-admin', crLevel: 1, credential: { kind: 'controller-token', token: 'admin-token' },
+    }).cookieValue;
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect((await middleware(wecomRequest('/api/agentteams/audit', cookie))).status).toBe(401);
+    expect(fetchMock.mock.calls[0][0]).toBe('http://controller/api/v1/humans?limit=1');
+    expect((await middleware(wecomRequest('/api/agentteams/audit', cookie))).status).toBe(401);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires a login-bound Console credential for a service-account local admin session', async () => {
+    const cookieFor = (consoleCookie?: string) => SESSION_COOKIE_NAME + '=' + createSession({
+      user: 'console-admin', crLevel: 1, credential: { kind: 'sa' }, consoleCookie,
+    }).cookieValue;
+    expect((await middleware(wecomRequest('/api/agentteams/audit', cookieFor()))).status).toBe(401);
+    const cookie = cookieFor('_hi_sess=bound');
+    vi.mocked(validateHigressCookieString).mockResolvedValueOnce({ valid: true, user: null })
+      .mockResolvedValueOnce({ valid: false, user: null });
+    expect((await middleware(wecomRequest('/api/agentteams/audit', cookie))).status).toBe(200);
+    expect((await middleware(new NextRequest('http://dashboard.test/api/agentteams/skills', {
+      method: 'POST', headers: { cookie },
+    }))).status).toBe(401);
+    expect(validateHigressCookieString).toHaveBeenLastCalledWith('_hi_sess=bound', { fresh: true, strict: true });
+    expect((await middleware(wecomRequest('/api/agentteams/audit', cookie))).status).toBe(401);
   });
 
   it('lets external atk_ chat invocations through without a Dashboard session', async () => {

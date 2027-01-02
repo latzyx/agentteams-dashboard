@@ -34,7 +34,7 @@ async function callGet(
         pathname: `/api/agentteams/teams/${teamName}/attention`,
         searchParams: new URLSearchParams(query),
       },
-      headers: new Headers(),
+      headers: new Headers({ 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' }),
     } as never,
     { params: Promise.resolve({ name: teamName }) },
   );

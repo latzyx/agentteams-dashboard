@@ -42,18 +42,20 @@ describe('GET /api/auth/session (M19 dashboard session)', () => {
   });
 
   it('reports the L1 (Console) session as level 3 / higress mode', async () => {
-    const { cookieValue } = createSession({ user: 'carol', crLevel: 1, credential: { kind: 'sa' } });
+    vi.mocked(validateHigressCookieString).mockResolvedValueOnce({ valid: true, user: null });
+    const { cookieValue } = createSession({ user: 'carol', crLevel: 1, credential: { kind: 'sa' }, consoleCookie: '_hi_sess=bound' });
     const data = await (await GET(requestWith(`${SESSION_COOKIE_NAME}=${cookieValue}`))).json();
     expect(data).toEqual({
       authenticated: true,
       username: 'carol',
       level: 3,
       mode: 'higress',
-      higressSession: false,
+      higressSession: true,
     });
   });
 
   it('reports a controller-token session as level 3 / controller-token mode without leaking the token', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ humans: [] })));
     const { cookieValue } = createSession({
       user: 'controller-admin',
       crLevel: 1,
@@ -92,16 +94,9 @@ describe('GET /api/auth/session (M19 dashboard session)', () => {
     expect(JSON.stringify(data)).not.toContain('syt_secret');
   });
 
-  it('reports higressSession true when the browser holds a valid Console session', async () => {
-    vi.mocked(validateHigressSession).mockResolvedValueOnce({
-      valid: true,
-      user: { name: 'admin', level: 3 },
-    });
+  it('refuses an unbound service-account session even if a browser sends a Console cookie', async () => {
     const { cookieValue } = createSession({ user: 'carol', crLevel: 1, credential: { kind: 'sa' } });
-    const data = await (
-      await GET(requestWith(`${SESSION_COOKIE_NAME}=${cookieValue}; _hi_sess=abc`))
-    ).json();
-    expect(data.higressSession).toBe(true);
+    expect(await (await GET(requestWith(`${SESSION_COOKIE_NAME}=${cookieValue}; _hi_sess=abc`))).json()).toEqual({ authenticated: false });
   });
 
   it('reports higressSession true for a server-bound Console session (L1 + admin verification)', async () => {
@@ -118,7 +113,7 @@ describe('GET /api/auth/session (M19 dashboard session)', () => {
     });
     const data = await (await GET(requestWith(`${SESSION_COOKIE_NAME}=${cookieValue}`))).json();
     expect(data.higressSession).toBe(true);
-    expect(validateHigressCookieString).toHaveBeenCalledWith('_hi_sess=abc');
+    expect(validateHigressCookieString).toHaveBeenCalledWith('_hi_sess=abc', { fresh: true, strict: true });
   });
 
   it('ignores unrelated cookies (no session cookie present)', async () => {
@@ -137,6 +132,8 @@ describe('GET /api/auth/session (M19 dashboard session)', () => {
   it('does not treat a revoked Human identity as authenticated', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 401 })));
     const { cookieValue } = createSession({ user: 'alice', crLevel: 1, credential: { kind: 'matrix', token: 'alice-token' } });
+    expect(await (await GET(requestWith(`${SESSION_COOKIE_NAME}=${cookieValue}`))).json()).toEqual({ authenticated: false });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ name: 'alice', permissionLevel: 1 })));
     expect(await (await GET(requestWith(`${SESSION_COOKIE_NAME}=${cookieValue}`))).json()).toEqual({ authenticated: false });
   });
 });

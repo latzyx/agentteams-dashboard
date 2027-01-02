@@ -2,6 +2,7 @@
 // Validates the browser's Higress Console session cookie before allowing
 // write operations to reach the controller.
 import { NextRequest } from 'next/server';
+import { createHash } from 'node:crypto';
 import { callHigressConsole } from '../app/api/higress/proxy-helper';
 
 // In-memory session validation cache (30s TTL) to avoid hitting Higress
@@ -14,6 +15,7 @@ interface CachedSession {
   valid: boolean;
   user: SessionUser | null;
   expires: number;
+  strict?: boolean;
 }
 
 export interface SessionUser {
@@ -44,12 +46,7 @@ function extractSessionCookie(cookie: string): string {
 }
 
 function hashCookie(cookie: string): string {
-  // Simple but effective hash (djb2) — good enough for cache key uniqueness.
-  let h = 5381;
-  for (let i = 0; i < cookie.length; i++) {
-    h = ((h << 5) + h + cookie.charCodeAt(i)) | 0;
-  }
-  return 'c' + (h >>> 0).toString(36);
+  return createHash('sha256').update(cookie).digest('hex');
 }
 
 function pruneCache() {
@@ -102,6 +99,7 @@ export interface SessionValidation {
  */
 export async function validateHigressCookieString(
   cookie: string | null | undefined,
+  options: { fresh?: boolean; strict?: boolean } = {},
 ): Promise<SessionValidation> {
   const empty: SessionValidation = { valid: false, user: null };
   if (!cookie) {
@@ -116,7 +114,7 @@ export async function validateHigressCookieString(
   // Check cache first
   const key = hashCookie(sessionPart);
   const cached = sessionCache.get(key);
-  if (cached && cached.expires > Date.now()) {
+  if (!options.fresh && cached && cached.expires > Date.now() && (!options.strict || cached.strict)) {
     return { valid: cached.valid, user: cached.user };
   }
 
@@ -130,7 +128,9 @@ export async function validateHigressCookieString(
       cookie,
     });
 
-    const valid = response.ok;
+    if (options.strict && !response.ok && ![401, 403].includes(response.status))
+      throw new Error('Console identity service unavailable');
+    const valid = response.ok && (!options.strict || (body !== null && typeof body === 'object'));
     const user = valid ? extractUser(body) : null;
 
     // Cache the result. Invalid sessions get shorter TTL to reduce cache poisoning risk.
@@ -138,11 +138,14 @@ export async function validateHigressCookieString(
       valid,
       user,
       expires: Date.now() + (valid ? CACHE_TTL_MS : 5000),
+      strict: options.strict,
     });
     pruneCache();
 
     return { valid, user };
-  } catch {
+  } catch (error) {
+    sessionCache.delete(key);
+    if (options.strict) throw error;
     return empty;
   }
 }

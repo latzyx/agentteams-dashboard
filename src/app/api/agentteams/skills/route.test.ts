@@ -41,7 +41,7 @@ describe('GET /api/agentteams/skills', () => {
       meta('builtin-skill', '内置', 'builtin'),
       meta('custom-skill', '全局旧条目', 'builtin'),
     ]);
-    const req = new NextRequest('http://localhost/api/agentteams/skills');
+    const req = new NextRequest('http://localhost/api/agentteams/skills', { headers: { 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' } });
     const res = await GET(req);
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -56,7 +56,7 @@ describe('GET /api/agentteams/skills', () => {
   it('filters by source param', async () => {
     vi.mocked(listSkillsActual).mockResolvedValue([meta('a', 'A', 'custom'), meta('b', 'B', 'nacos')]);
     vi.mocked(listGlobalSkillsActual).mockResolvedValue([]);
-    const req = new NextRequest('http://localhost/api/agentteams/skills?source=builtin');
+    const req = new NextRequest('http://localhost/api/agentteams/skills?source=builtin', { headers: { 'x-agentteams-user': 'admin', 'x-agentteams-user-level': '3' } });
     const res = await GET(req);
     const body = await res.json();
     expect(body.skills).toHaveLength(0);

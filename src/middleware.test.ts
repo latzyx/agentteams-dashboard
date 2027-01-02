@@ -41,7 +41,7 @@ function l2Cookie(user = 'bob') {
 }
 
 function l1Cookie() {
-  const { cookieValue } = createSession({ user: 'carol', crLevel: 1, credential: { kind: 'sa' } });
+  const { cookieValue } = createSession({ user: 'carol', crLevel: 1, credential: { kind: 'sa' }, consoleCookie: '_hi_sess=console-test' });
   return cookieValue;
 }
 
@@ -110,8 +110,12 @@ describe('middleware auth gate (M19 dashboard session)', () => {
   });
 
   it('lets an L1 (Console) session through (gate open)', async () => {
-    const res = await middleware(dataRequest('/api/agentteams/teams', `${SESSION_COOKIE_NAME}=${l1Cookie()}`));
-    expect(res.status).toBe(200);
+    const verify = vi.spyOn(await import('@/lib/api-auth'), 'validateHigressCookieString').mockResolvedValue({ valid: true, user: null });
+    try {
+      const res = await middleware(dataRequest('/api/agentteams/teams', `${SESSION_COOKIE_NAME}=${l1Cookie()}`));
+      expect(res.status).toBe(200);
+      expect(verify).toHaveBeenCalledWith('_hi_sess=console-test', { fresh: false, strict: true });
+    } finally { verify.mockRestore(); }
   });
 
   it('gates setup/status behind the session (SEC-06: SA-token relay)', async () => {

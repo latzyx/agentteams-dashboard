@@ -487,6 +487,8 @@ async function attemptConsoleLogin(
     return { kind: 'failed' };
   }
   const consoleRes = consoleCall.response;
+  const boundConsoleCookie = collectSetCookieHeader(consoleRes.headers);
+  if (!boundConsoleCookie) return { kind: 'failed' };
 
   // Identity = the Console username itself. The Console admin account and the
   // Human CRs are different accounts (the Console admin may have no CR):
@@ -498,6 +500,7 @@ async function attemptConsoleLogin(
       crLevel: 1,
       teams: [],
       credential: { kind: 'sa' },
+      consoleCookie: boundConsoleCookie,
     }));
   } catch (err) {
     return {
@@ -819,6 +822,12 @@ async function attemptMatrixLogin(
     const verified = await verifyAdmin();
     if (!verified.ok) return adminVerificationFailed();
     consoleCookie = verified.consoleCookie ?? consoleCookie;
+  }
+  if (legacyL1 && !consoleCookie) {
+    return { kind: 'invalid', response: NextResponse.json({
+      success: false,
+      error: '旧版 Controller 的管理员身份无法持续验证，请使用管理员验证或 Controller 管理员 token 登录。',
+    }, { status: 401 }) };
   }
   // Legacy L1: the old Controller's Matrix auth rejects admin-level tokens
   // on the data plane, so the session rides the server-side SA credential

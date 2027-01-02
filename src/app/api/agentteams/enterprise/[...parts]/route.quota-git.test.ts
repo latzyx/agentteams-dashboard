@@ -75,6 +75,46 @@ describe('quota/git enterprise proxy routes', () => {
     }
   });
 
+  it('forwards contract query fields without arbitrary parameters or host overrides', async () => {
+    const cases: Array<[string, string[], string, string]> = [
+      ['GET', ['quotas', 'status'], 'subject=team%3Aalpha&team=alpha&secret=drop', 'subject=team%3Aalpha&team=alpha'],
+      ['GET', ['usage'], 'subject=team%3Aalpha&dimension=tokens&window=day&from=2027-01-01&to=2027-01-02&groupBy=human&controllerUrl=evil', 'subject=team%3Aalpha&dimension=tokens&window=day&from=2027-01-01&to=2027-01-02&groupBy=human'],
+      ['GET', ['tasks', 'task-1', 'git', 'diff'], 'repo=acme&executionId=exec-1&team=alpha&unexpected=x', 'repo=acme&executionId=exec-1&team=alpha'],
+      ['POST', ['tasks', 'task-1', 'git', 'commit'], 'team=alpha&evil=x', 'team=alpha'],
+      ['DELETE', ['sync-sources', 'source-a'], 'revision=rev-1&evil=x', 'revision=rev-1'],
+    ];
+    for (const [method, parts, query, expected] of cases) {
+      upstream.mockResolvedValueOnce(Response.json({ ok: true }));
+      const response = await handlerFor(method)(req(parts.join('/') + '?' + query, {
+        method, cookie: cookie(), headers: sameOrigin, ...(method === 'POST' ? { body: '{}' } : {}),
+      }), ctx(...parts));
+      expect(response.status).toBe(200);
+      const upstreamUrl = new URL(upstream.mock.calls.at(-1)?.[0]);
+      expect(upstreamUrl.pathname).toBe((parts[0] === 'sync-sources' ? '/api/v1/enterprise/' : '/api/v1/') + parts.join('/'));
+      expect(upstreamUrl.searchParams.toString()).toBe(expected);
+    }
+  });
+
+  it('stops reading an oversized chunked body before upstream mutation', async () => {
+    let pulled = 0;
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++;
+        controller.enqueue(new Uint8Array(64 * 1024));
+      },
+      cancel() { cancelled = true; },
+    });
+    const request = new NextRequest('https://agents.test/api/agentteams/enterprise/solo-dev/requirements', {
+      method: 'POST', body: stream, duplex: 'half',
+      headers: { host: 'agents.test', cookie: cookie(), ...sameOrigin },
+    } as NonNullable<ConstructorParameters<typeof NextRequest>[1]> & { duplex: 'half' });
+    expect((await POST(request, ctx('solo-dev', 'requirements'))).status).toBe(413);
+    expect(cancelled).toBe(true);
+    expect(pulled).toBeLessThan(6);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
   it('rejects unknown, traversal and malformed paths', async () => {
     const admin = cookie(1);
     for (const parts of [
