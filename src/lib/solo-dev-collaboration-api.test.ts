@@ -99,3 +99,23 @@ it('V10 preserves actual late-arriving earlier request timestamps during concurr
  const last=c.attempts[3].message!.traceId,cancelTrace='c'.repeat(32);c.traceEvents=c.traceEvents!.filter(e=>!e.turn||e.turn<=3);const insert=c.traceEvents.findIndex(e=>e.kind==='model_request_attempted'&&e.traceId===last);c.traceEvents.splice(insert,0,{id:cancelTrace+':cancellation_requested',kind:'cancellation_requested',traceId:cancelTrace,parentTraceId:last,at:c.cancelRequestedAt,summary:'Cancellation persisted during live call',outcome:'requested'});c.traceEvents.push({id:last+':workflow_cancelled',kind:'workflow_cancelled',traceId:last,at:c.cancelledAt,summary:'Safe checkpoint stopped',outcome:'cancelled'});
  const val=validateCollaborationReceipt({collaboration:c},project,requirement).collaboration;expect(val.status).toBe('cancelled');expect(val.messages).toHaveLength(3);expect(val.reviewVerdict).toBeUndefined();expect(val.objective?.skippedTurns).toBeUndefined();expect(val.traceEvents?.find(e=>e.kind==='cancellation_requested')).toBeTruthy();
 });
+
+import {materializationFixture} from './solo-dev-materialization.test-fixture';
+describe('V11 typed actual materialization projection',()=>{
+ const proj='pytimeparse-edit-pilot';
+ it('separates actual original baseline, selected action, deterministic Git receipt and independent candidate proof',()=>{
+  const c=materializationFixture();const v=validateCollaborationReceipt({collaboration:c},proj,requirement).collaboration;expect(v.messages).toHaveLength(1);expect(v.materialization?.source?.baseline.passedCases).toBe(3);expect(v.materialization?.decision?.action).toBe('replace_decimal_sum_with_fraction');expect(v.materialization?.receipt?.testsPerformed).toBe(false);expect(v.materialization?.receipt?.headSha).toBe(v.toolEvidence?.git.headSha);expect(v.toolEvidence?.verification.candidate.passedCases).toBe(8);expect(v.toolEvidence?.patch?.source).toBe('model_selected_trusted_recipe');expect(v.objective?.maxCalls).toBe(3);
+ });
+ it('never invents code if model chooses needs human, or if only baseline is available',()=>{
+  const human=validateCollaborationReceipt({collaboration:materializationFixture('human')},proj,requirement).collaboration;expect(human.status).toBe('needs_review');expect(human.materialization?.decision?.action).toBe('needs_human');expect(human.materialization?.receipt).toBeUndefined();expect(human.toolEvidence).toBeUndefined();
+  const baseline=validateCollaborationReceipt({collaboration:materializationFixture('baseline')},proj,requirement).collaboration;expect(baseline.messages).toHaveLength(0);expect(baseline.materialization?.source?.baseline).toBeDefined();expect(baseline.materialization?.decision).toBeUndefined();
+ });
+ it('keeps a real generated but blocked candidate visible without fabricating missing diff or review success',()=>{
+  const c=materializationFixture();c.status='needs_review';c.objective!.status='needs_human';c.error='materialized_diff_unavailable';delete c.toolEvidence!.patch;c.toolEvidence!.verification.baseline.passedCases=2;c.toolEvidence!.verification.baseline.failedCases=6;
+  const v=validateCollaborationReceipt({collaboration:c},proj,requirement).collaboration;expect(v.status).toBe('needs_review');expect(v.materialization?.receipt?.headSha).toBeDefined();expect(v.toolEvidence?.patch).toBeUndefined();
+ });
+ it('rejects mismatched input/commit/source and false claims of tests during materialization; strips unknown secret paths',()=>{
+  const c=materializationFixture(),clone=()=>structuredClone(c);let changed=clone();changed.materialization!.receipt!.headSha='0'.repeat(40);expect(()=>validateCollaborationReceipt({collaboration:changed},proj,requirement)).toThrow();changed=clone();changed.materialization!.receipt!.inputSha256='0'.repeat(64);expect(()=>validateCollaborationReceipt({collaboration:changed},proj,requirement)).toThrow();changed=clone();changed.toolEvidence=undefined;expect(()=>validateCollaborationReceipt({collaboration:changed},proj,requirement)).toThrow();
+  const raw={...c,materialization:{...c.materialization!,receipt:{...c.materialization!.receipt!,repoPath:'/private/secret'}}};expect(JSON.stringify(validateCollaborationReceipt({collaboration:raw},proj,requirement))).not.toContain('/private/secret');
+ });
+});

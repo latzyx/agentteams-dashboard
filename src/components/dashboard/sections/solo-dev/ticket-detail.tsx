@@ -22,16 +22,16 @@ import {
 } from './solo-dev-ui';
 
 function timelineTone(action: string): string {
-  if (['done', 'merged', 'delivered'].includes(action)) return 'text-status-done';
-  if (['needs_human', 'self-heal-failed'].includes(action)) return 'text-status-failed';
-  if (['self-heal', 'verifying'].includes(action)) return 'text-status-waiting';
+  if (['done', 'merged', 'delivered','delivery_approved','local_candidate_published','trusted_materialization_completed'].includes(action)) return 'text-status-done';
+  if (['needs_human', 'self-heal-failed','delivery_rejected','delivery_blocked','local_fixture_verification_failed'].includes(action)) return 'text-status-failed';
+  if (['self-heal', 'verifying','model_collaboration_queued','collaboration_cancel_requested'].includes(action)) return 'text-status-waiting';
   return 'text-status-info';
 }
 
 function timelineDot(action: string): string {
-  if (['done', 'merged', 'delivered'].includes(action)) return 'bg-status-done';
-  if (['needs_human', 'self-heal-failed'].includes(action)) return 'bg-status-failed';
-  if (['self-heal', 'verifying'].includes(action)) return 'bg-status-waiting';
+  if (['done', 'merged', 'delivered','delivery_approved','local_candidate_published','trusted_materialization_completed'].includes(action)) return 'bg-status-done';
+  if (['needs_human', 'self-heal-failed','delivery_rejected','delivery_blocked','local_fixture_verification_failed'].includes(action)) return 'bg-status-failed';
+  if (['self-heal', 'verifying','model_collaboration_queued','collaboration_cancel_requested'].includes(action)) return 'bg-status-waiting';
   return 'bg-status-info';
 }
 
@@ -68,7 +68,7 @@ export function TicketDetail({
   const timeline = req.timeline ?? [];
   const localGitEvidence=req.delivery?.mode==='local_verified_fixture';
   const loopPilot=localGitEvidence&&!!req.delivery?.localCase?.startsWith('github-');
-  const displayStatus=localGitEvidence&&req.status==='planned'?(loopPilot?'待 Agent Loop / 验收取证':'待固定验收'):statusLabels[req.status];
+  const displayStatus=localGitEvidence&&req.status==='planned'?(loopPilot?'证据准备 / 待冻结':'待固定验收'):statusLabels[req.status];
   const [validation, setValidation] = useState('');
   const submitFeedback = (e: FormEvent) => {
     e.preventDefault();
@@ -131,9 +131,9 @@ export function TicketDetail({
         {req.delivery?.mode==='local_verified_fixture'&&req.delivery.localCase?.startsWith('github-')&&<ModelCollaborationPanel key={'collaboration:'+JSON.stringify([project,req.id])} req={req} project={project}/>}
         <section className={`${panel} space-y-3 p-5`} aria-label="环境与发布进度">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-sm font-medium">环境与发布</div>
+            <div className="text-sm font-medium">{loopPilot?'证据冻结与交付阶段':'环境与发布'}</div>
             <span className="text-xs text-muted-foreground">
-              {localGitEvidence?'受控真 Git 项目 · 固定参考候选（非动态沙箱）':req.session ? `Git 沙箱 · ${req.session.sandbox || req.session.branch}` : '云盘工作区（无需 Git）'}
+              {localGitEvidence?(req.delivery?.localCase==='github-pytimeparse-typed-materialization-v2'?'受控真实 Git 项目 · 本工单独立生成候选':'受控真 Git 项目 · 固定参考候选（非动态沙箱）'):req.session ? `Git 沙箱 · ${req.session.sandbox || req.session.branch}` : '云盘工作区（无需 Git）'}
             </span>
           </div>
           <ol className="grid gap-2 sm:grid-cols-4">
@@ -165,7 +165,7 @@ export function TicketDetail({
             })}
           </ol>
           <p className="rounded-lg bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-            {localGitEvidence&&req.status==='planned'?(loopPilot?'计划已记录，等待独立工具取证及 Agent Loop；并不代表已开始生成代码。':'计划已记录，等待固定独立验收。'):lifecycleNote(req.status)}
+            {localGitEvidence&&req.status==='planned'?(loopPilot?'工单证据尚未冻结；实际 Agent Loop 运行、代码候选和独立测试以上方真实回执为准。冻结后才进入独立审核。':'计划已记录，等待固定独立验收。'):lifecycleNote(req.status)}
           </p>
           <p className="text-xs text-muted-foreground">以上只显示工单内部阶段；外部 CLI/Git、实际 UAT 和生产发布需要独立证据。</p>
           {req.status === 'needs_human' && (
@@ -194,7 +194,7 @@ export function TicketDetail({
                 <li key={`${event.at}-${index}`} className="relative text-xs">
                   <span className={`absolute top-1.5 -left-[1.6rem] size-2.5 rounded-full ring-4 ring-card ${timelineDot(event.action)}`} />
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className={`font-medium ${timelineTone(event.action)}`}>
+                    <span title={event.action} className={`font-medium ${timelineTone(event.action)}`}>
                       {timelineActionLabels[event.action] ?? event.action}
                     </span>
                     <span className={chip}>{event.actor || '系统'}</span>

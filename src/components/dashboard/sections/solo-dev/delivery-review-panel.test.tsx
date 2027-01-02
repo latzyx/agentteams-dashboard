@@ -5,6 +5,8 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {DeliveryReviewPanel} from './delivery-review-panel';
 import {useAgentTeamsStore} from '@/lib/agentteams-store';
 import {ApiError} from '@/lib/api-error';
+import {collaborationApi} from '@/lib/solo-dev-collaboration-api';
+import {materializationFixture} from '@/lib/solo-dev-materialization.test-fixture';
 import {soloDevApi,type SoloRequirement} from '@/lib/solo-dev-api';
 
 const rev='a'.repeat(64);
@@ -12,9 +14,9 @@ const make=():SoloRequirement=>({id:'req-1',title:'测试',body:'',source:'dashb
 let value:SoloRequirement;
 const query=vi.spyOn(soloDevApi,'requirement');
 const review=vi.spyOn(soloDevApi,'reviewDelivery');
-function draw() {
+function draw(item=make(),project="alpha") {
  const client=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:0}}});
- return render(<QueryClientProvider client={client}><DeliveryReviewPanel project="alpha" req={make()}/></QueryClientProvider>);
+ return render(<QueryClientProvider client={client}><DeliveryReviewPanel project={project} req={item}/></QueryClientProvider>);
 }
 beforeEach(()=>{
  value=make();query.mockReset();review.mockReset();
@@ -81,5 +83,25 @@ describe('SoloDev delivery review',()=>{
   value.delivery!.files![0].sha256='invalid';draw();
   expect(await screen.findByText(/证据读取失败/)).toBeInTheDocument();
   expect(screen.queryByRole('button',{name:'审核通过'})).not.toBeInTheDocument();
+ });
+});
+
+describe('V11 real typed candidate review gate',()=>{
+ const view=vi.spyOn(collaborationApi,'view');
+ const verify=vi.spyOn(soloDevApi,'verifyLocal');
+ beforeEach(()=>{view.mockReset();verify.mockReset();});
+ it('never permits typed project verification when model is disabled or has no candidate evidence',async()=>{
+  const item={...make(),status:'planned' as const,delivery:{mode:'local_verified_fixture' as const,state:'draft' as const,localCase:'github-pytimeparse-typed-materialization-v2'}};
+  value=item;view.mockResolvedValue({enabled:false,required:false,collaboration:null});draw(item,'pytimeparse-edit-pilot');
+  expect(await screen.findByRole('button',{name:'运行固定独立验收'})).toBeDisabled();expect(verify).not.toHaveBeenCalled();
+ });
+ it('permits independent named review of exact generated candidate only; no fake model-review resolution needed',async()=>{
+  const c=materializationFixture(),t=c.toolEvidence!;
+  const item={...make(),delivery:{mode:'local_verified_fixture' as const,state:'awaiting_review' as const,localCase:'github-pytimeparse-typed-materialization-v2',revision:rev,author:'alice',git:t.git,verification:t.verification}};
+  value=item;view.mockResolvedValue({enabled:true,required:true,collaboration:c});
+  review.mockImplementation(async()=>{value.status='approved_for_delivery';Object.assign(value.delivery!,{state:'approved',reviewer:'bob',reviewedAt:'2027-01-02T00:01:00Z',publication:{status:'pending'}});return structuredClone(value);});
+  draw(item,c.project);const button=await screen.findByRole('button',{name:'审核通过'});await waitFor(()=>expect(button).toBeEnabled());fireEvent.click(button);
+  const confirm=screen.getByRole('button',{name:'确认审核'});expect(confirm).toBeEnabled();fireEvent.click(confirm);
+  expect(await screen.findByText(/独立审核通过且服务器读回一致/)).toBeVisible();expect(review).toHaveBeenCalledExactlyOnceWith('req-1',c.project,rev,'approve');
  });
 });

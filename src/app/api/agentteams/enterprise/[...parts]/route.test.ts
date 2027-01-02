@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { GET, POST, PUT, DELETE } from './route';
+import {materializationFixture} from '@/lib/solo-dev-materialization.test-fixture';
 import { makeOrchestrationFixture, orchestrationAt } from '@/lib/solo-dev-orchestration.test-fixture';
 import {
   __resetSessionStoreForTests,
@@ -445,6 +446,18 @@ describe('enterprise proxy route authorization', () => {
     upstream.mockResolvedValueOnce(Response.json({id:'req-1',title:'existing',collaboration:{credential:'sensitive'}}));
     const got=await GET(req(base.join('/'),{cookie:admin,headers:sameOrigin}),ctx(...base));
     expect(await got.json()).toEqual({id:'req-1',title:'existing'});
+  });
+
+  it('V11 projects actual materialization and preserves strict named scope and private-field redaction',async()=>{
+    const admin=sessionCookie('admin',1),member=sessionCookie('bob',2,{kind:'matrix',token:'syt_bob'});
+    const c=materializationFixture(),parts=['solo-dev','projects',c.project,'requirements',c.requirementId,'collaboration'];
+    expect((await GET(req(parts.join('/'),{cookie:member,headers:sameOrigin}),ctx(...parts))).status).toBe(403);
+    const raw={...c,materialization:{...c.materialization,localPath:'/private/original',receipt:{...c.materialization!.receipt!,repoPath:'/private/generated'}}};
+    upstream.mockResolvedValueOnce(Response.json({enabled:true,required:true,collaboration:raw}));
+    const result=await GET(req(parts.join('/'),{cookie:admin,headers:sameOrigin}),ctx(...parts));
+    expect(result.status).toBe(200);const parsed=await result.json();expect(parsed.collaboration.materialization.receipt.headSha).toBe(c.toolEvidence!.git.headSha);expect(parsed.collaboration.toolEvidence.patch.source).toBe('model_selected_trusted_recipe');expect(JSON.stringify(parsed)).not.toContain('/private/');
+    upstream.mockResolvedValueOnce(Response.json({enabled:true,required:true,collaboration:{...c,materialization:{...c.materialization,receipt:{...c.materialization!.receipt!,testsPerformed:true}}}}));
+    expect((await GET(req(parts.join('/'),{cookie:admin,headers:sameOrigin}),ctx(...parts))).status).toBe(502);
   });
 
   it('exposes V9 operational audit only with scoped admin GET, never raw provider internals or writes',async()=>{

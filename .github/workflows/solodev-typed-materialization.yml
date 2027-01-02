@@ -1,0 +1,56 @@
+name: SoloDev Trusted Code Materialization Verification
+on:
+  push:
+    branches: [feat/solodev-typed-materialization-20270102]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund --legacy-peer-deps
+      - name: Trusted materialization evidence, cancellation and prior authorization
+        run: >-
+          npx vitest run
+          src/lib/skill-release-api.test.ts
+          src/lib/mcp-governance-api.test.ts
+          src/lib/solo-dev-api.test.ts
+          src/lib/solo-dev-collaboration-api.test.ts
+          src/lib/nav-hash.test.ts
+          src/lib/audit-log.test.ts
+          src/lib/audit-normalize.test.ts
+          src/lib/api-auth.test.ts
+          src/lib/static-identity.test.ts
+          src/lib/server-auth.test.ts
+          src/middleware.test.ts
+          src/middleware.wecom.test.ts
+          src/middleware.foundation.test.ts
+          src/app/api/auth
+          src/app/api/agentteams/skill-releases
+          src/app/api/agentteams/skills/route.test.ts
+          src/app/api/agentteams/enterprise
+          src/app/api/agentteams/audit
+          src/hooks/use-audit-events.test.tsx
+          src/components/dashboard/nav-items.test.ts
+          src/components/dashboard/workspace-section-nav.test.tsx
+          src/components/dashboard/workspace-navigation.test.tsx
+          src/components/dashboard/command-palette.test.tsx
+          src/components/dashboard/sections/audit-section.test.tsx
+          src/components/dashboard/sections/resource-center-section.test.tsx
+          src/components/dashboard/sections/skills/skill-center.test.tsx
+          src/components/dashboard/sections/skills/skill-release-governance.test.tsx
+          src/components/dashboard/sections/skills/skill-distribute-to-worker-dialog.test.tsx
+          src/components/dashboard/sections/enterprise/tool-grants.test.tsx
+          src/components/dashboard/sections/enterprise/permissions.test.tsx
+          src/components/dashboard/sections/enterprise/durable-task-center.test.tsx
+          src/components/dashboard/sections/solo-dev
+          --maxWorkers=2
+      - run: npm run typecheck

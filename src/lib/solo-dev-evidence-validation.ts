@@ -28,13 +28,16 @@ export function validLocalEvidence(evidence:SoloDeliveryEvidence):boolean {
   return true;
 }
 
+export function projectLocalVerificationRun(r:SoloLocalVerificationRun):SoloLocalVerificationRun {
+  if(!validRun(r))throw new Error('服务端测试证据不符合协议，无法确认。');
+  return {exitCode:r.exitCode,passed:r.passed,outputSha256:r.outputSha256,durationMs:r.durationMs,total:r.total,passedCases:r.passedCases,failedCases:r.failedCases,failureEntries:r.failureEntries,errorEntries:r.errorEntries,skipped:r.skipped,
+    ...(r.activeCount!==undefined?{activeCount:r.activeCount}:{}),...(r.overdueCount!==undefined?{overdueCount:r.overdueCount}:{}),...(r.contextPrecision!==undefined?{contextPrecision:r.contextPrecision}:{}),...(r.minutes4_1Seconds!==undefined?{minutes4_1Seconds:r.minutes4_1Seconds}:{}),...(r.hours4_1Plus30sSeconds!==undefined?{hours4_1Plus30sSeconds:r.hours4_1Plus30sSeconds}:{}),
+    ...(r.upstreamTotal!==undefined?{upstreamTotal:r.upstreamTotal,upstreamPassed:r.upstreamPassed,upstreamFailures:r.upstreamFailures,upstreamErrors:r.upstreamErrors,upstreamSkipped:r.upstreamSkipped}:{}),...(r.sample?{sample:r.sample.map(x=>({label:x.label,value:x.value}))}:{})};
+}
 /** Project only the existing receipt's public Git and verification evidence fields. */
 export function projectLocalToolEvidence(raw:unknown):{git:NonNullable<SoloDeliveryEvidence['git']>;verification:NonNullable<SoloDeliveryEvidence['verification']>} {
   const v=raw as Pick<SoloDeliveryEvidence,'git'|'verification'>|null;
   if(!v?.git||!v.verification||!validLocalEvidence({mode:'local_verified_fixture',state:'draft',git:v.git,verification:v.verification}))throw new Error('服务端工具证据不符合协议，无法确认。');
   const {git:g,verification:t}=v;
-  const receipt=(r:SoloLocalVerificationRun):SoloLocalVerificationRun=>({exitCode:r.exitCode,passed:r.passed,outputSha256:r.outputSha256,durationMs:r.durationMs,total:r.total,passedCases:r.passedCases,failedCases:r.failedCases,failureEntries:r.failureEntries,errorEntries:r.errorEntries,skipped:r.skipped,
-    ...(r.activeCount!==undefined?{activeCount:r.activeCount}:{}),...(r.overdueCount!==undefined?{overdueCount:r.overdueCount}:{}),...(r.contextPrecision!==undefined?{contextPrecision:r.contextPrecision}:{}),...(r.minutes4_1Seconds!==undefined?{minutes4_1Seconds:r.minutes4_1Seconds}:{}),...(r.hours4_1Plus30sSeconds!==undefined?{hours4_1Plus30sSeconds:r.hours4_1Plus30sSeconds}:{}),
-    ...(r.upstreamTotal!==undefined?{upstreamTotal:r.upstreamTotal,upstreamPassed:r.upstreamPassed,upstreamFailures:r.upstreamFailures,upstreamErrors:r.upstreamErrors,upstreamSkipped:r.upstreamSkipped}:{}),...(r.sample?{sample:r.sample.map(x=>({label:x.label,value:x.value}))}:{})});
-  return {git:{baseSha:g.baseSha,baseTreeSha:g.baseTreeSha,headSha:g.headSha,treeSha:g.treeSha,candidateBranch:g.candidateBranch,changedFiles:g.changedFiles.slice(),diffSha256:g.diffSha256,configDigest:g.configDigest,...(g.sourceRepository?{sourceRepository:g.sourceRepository}:{}),...(g.baseBranch?{baseBranch:g.baseBranch}:{}),...(g.license?{license:g.license}:{})},verification:{baseline:receipt(t.baseline),candidate:receipt(t.candidate),verifierSha256:t.verifierSha256,command:t.command,...(t.suite?{suite:t.suite}:{})}};
+  return {git:{baseSha:g.baseSha,baseTreeSha:g.baseTreeSha,headSha:g.headSha,treeSha:g.treeSha,candidateBranch:g.candidateBranch,changedFiles:g.changedFiles.slice(),diffSha256:g.diffSha256,configDigest:g.configDigest,...(g.sourceRepository?{sourceRepository:g.sourceRepository}:{}),...(g.baseBranch?{baseBranch:g.baseBranch}:{}),...(g.license?{license:g.license}:{})},verification:{baseline:projectLocalVerificationRun(t.baseline),candidate:projectLocalVerificationRun(t.candidate),verifierSha256:t.verifierSha256,command:t.command,...(t.suite?{suite:t.suite}:{})}};
 }

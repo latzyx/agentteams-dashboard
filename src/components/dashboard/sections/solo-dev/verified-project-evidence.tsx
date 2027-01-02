@@ -24,7 +24,7 @@ export function VerifiedProjectEvidence({evidence}:{evidence:SoloDeliveryEvidenc
   return <div aria-label="真实本地项目验收" role="region" className="space-y-3 rounded-lg border p-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">真实本地 Git 项目验收</h4><Badge variant="secondary">{git?.sourceRepository?'受控 GitHub 来源':git?'受控合成项目':'受控待验证项目'}</Badge></div>
     {evidence.localCase&&<div className="break-words text-muted-foreground">受控验收场景：<span className="font-medium text-foreground">{evidence.localCase}</span></div>}
-    <p className="leading-relaxed text-muted-foreground">仅限运维预配置的隔离项目及固定独立验收程序，不是 Agent 自动生成代码，也不代表任意仓库执行能力。</p>
+    <p className="leading-relaxed text-muted-foreground">{evidence.localCase==='github-pytimeparse-typed-materialization-v2'?'仅限受信确定性规则按实际模型许可动作生成的本工单独立候选及固定验收程序；不是模型自由写代码，也不代表任意仓库执行。':'仅限运维预配置的隔离项目及固定独立验收程序，不是 Agent 自动生成代码，也不代表任意仓库执行能力。'}</p>
 
     {verification?<div className="space-y-2">
       <h5 className="font-semibold">独立验收前后对照</h5>

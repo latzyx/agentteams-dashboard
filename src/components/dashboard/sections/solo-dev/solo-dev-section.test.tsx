@@ -401,6 +401,17 @@ describe('一人开发团队页面', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.includes('/requirements/req-1/step'))).toBe(true));
   });
 
+  it('可信编辑已形成候选但证据未冻结：阶段不误称未开始，实际操作流水使用可读名称', async () => {
+    mockApi();
+    requirementsData=[{...req,status:'planned',delivery:{mode:'local_verified_fixture',state:'draft',localCase:'github-pytimeparse-typed-materialization-v2'},timeline:[{at:req.updatedAt,actor:'system',action:'trusted_materialization_completed',detail:'新 Git 候选及真实独立测试已保存；未发布'}]}];
+    view();await screen.findByText('工单清单 (1)');
+    fireEvent.click(await screen.findByRole('button',{name:'工单 为表单增加必填项校验'}));
+    expect(await screen.findByText('证据冻结与交付阶段')).toBeInTheDocument();
+    expect(screen.getByText(/实际 Agent Loop 运行、代码候选和独立测试以上方真实回执为准/)).toBeInTheDocument();
+    expect(screen.getByText('新候选及独立测试已取得')).toBeInTheDocument();
+    expect(screen.queryByText(/并不代表已开始生成代码/)).not.toBeInTheDocument();
+  });
+
   it('环境页：默认云盘工作区、阶段流水线计数可点击筛选', async () => {
     mockApi();
     requirementsData = [

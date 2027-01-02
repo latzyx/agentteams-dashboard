@@ -81,11 +81,13 @@ export function DeliveryReviewPanel({req, project}:{req:SoloRequirement;project:
     !!evidence.revision && !!username && username!==evidence.author && !evidence.contributors?.includes(username) && !uncertain && !working;
   const modelPilot=collaborationPilot(req);
   const collaboration=useCollaborationView(project,req.id,modelPilot);
-  const collaborationReady=!modelPilot||(collaboration.fresh&&(collaboration.view?.required===false||collaboration.view?.collaboration?.status==='succeeded'));
+  const typedPilot=req.delivery?.localCase==='github-pytimeparse-typed-materialization-v2'||evidence?.localCase==='github-pytimeparse-typed-materialization-v2';
+  const collaborationReady=typedPilot?(collaboration.fresh&&collaboration.view?.collaboration?.policy==='trusted-edit-action-v2'&&collaboration.view.collaboration.status==='succeeded'):!modelPilot||(collaboration.fresh&&(collaboration.view?.required===false||collaboration.view?.collaboration?.status==='succeeded'));
   const orchestration=collaboration.view?.collaboration;
-  const evidenceFirst=orchestration?.policy==='evidence-first-v1';
+  const typedEdit=orchestration?.policy==='trusted-edit-action-v2';
+  const evidenceFirst=orchestration?.policy==='evidence-first-v1'||typedEdit;
   const matchesTool=(value:SoloDeliveryEvidence|undefined)=>{if(!evidenceFirst)return true;try{return !!orchestration?.toolEvidence&&JSON.stringify(projectLocalToolEvidence(value))===JSON.stringify(projectLocalToolEvidence(orchestration.toolEvidence));}catch{return false;}};
-  const requiresResolution=evidenceFirst&&['changes_requested','undetermined'].includes(orchestration.reviewVerdict??'');
+  const requiresResolution=orchestration?.policy==='evidence-first-v1'&&['changes_requested','undetermined'].includes(orchestration.reviewVerdict??'');
   const eligible=baseEligible&&(!modelPilot||collaborationReady)&&matchesTool(evidence);
   const validResolution=resolutionReason.trim().length>=12&&resolutionReason.trim().length<=300;
   const canVerify=collaborationReady&&local&&fresh&&data?.status==='planned'&&evidence.state==='draft'&&!uncertain&&!working;
